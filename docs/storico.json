@@ -1,0 +1,126 @@
+[
+  {
+    "dati_fino_al": "2026-11-30",
+    "target_per": "dicembre 2026",
+    "leva": 2.2,
+    "quota_trend_pct": 10.0,
+    "overlay_pct": 100.0,
+    "posizioni": [
+      {
+        "voce": "azioni - value",
+        "peso_pct": 66.16,
+        "euro_100k": 66160.0
+      },
+      {
+        "voce": "azioni - growth",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "azioni - staples",
+        "peso_pct": 2.21,
+        "euro_100k": 2210.0
+      },
+      {
+        "voce": "azioni - healthcare",
+        "peso_pct": 13.23,
+        "euro_100k": 13230.0
+      },
+      {
+        "voce": "azioni - energy",
+        "peso_pct": 13.23,
+        "euro_100k": 13230.0
+      },
+      {
+        "voce": "azioni - utilities",
+        "peso_pct": 2.21,
+        "euro_100k": 2210.0
+      },
+      {
+        "voce": "azioni - BRK-B",
+        "peso_pct": 13.23,
+        "euro_100k": 13230.0
+      },
+      {
+        "voce": "metallo - oro",
+        "peso_pct": 60.76,
+        "euro_100k": 60760.0
+      },
+      {
+        "voce": "metallo - argento",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "bond EM710",
+        "peso_pct": 12.26,
+        "euro_100k": 12260.0
+      },
+      {
+        "voce": "bitcoin - BTC",
+        "peso_pct": 7.5,
+        "euro_100k": 7500.0
+      },
+      {
+        "voce": "bitcoin - ETH",
+        "peso_pct": 2.5,
+        "euro_100k": 2500.0
+      },
+      {
+        "voce": "trend - azioni",
+        "peso_pct": 6.29,
+        "euro_100k": 6290.0
+      },
+      {
+        "voce": "trend - bond",
+        "peso_pct": -4.66,
+        "euro_100k": -4660.0
+      },
+      {
+        "voce": "trend - oro",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - argento",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - cacao",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - zucchero",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - caffe",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - rame",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - palladio",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "trend - petrolio",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "cash / prestito",
+        "peso_pct": -94.91,
+        "euro_100k": -94910.0
+      }
+    ]
+  }
+]

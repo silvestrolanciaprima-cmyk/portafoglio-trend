@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target mensile portafoglio</title>
+<style>
+  :root { color-scheme: light dark; --b: #8884; --accent: #2563eb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         line-height: 1.45; background: #f6f7f9; color: #111; }
+  @media (prefers-color-scheme: dark) { body { background: #0f1115; color: #e8eaed; }
+    .card { background: #171a21 !important; } th { background: #1f2430 !important; } }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 14px 40px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { color: #6b7280; font-size: .9rem; margin-bottom: 16px; }
+  .card { background: #fff; border: 1px solid var(--b); border-radius: 12px;
+          padding: 14px 16px; margin-bottom: 14px; }
+  .big { font-size: 1.5rem; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .k { font-size: .78rem; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
+  .v { font-size: 1.05rem; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--b); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f0f2f5; font-weight: 600; }
+  tr.total td { font-weight: 700; }
+  .note { font-size: .82rem; color: #6b7280; }
+  .err { color: #b91c1c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Target mensile del portafoglio</h1>
+  <div class="sub" id="sub">Caricamento…</div>
+
+  <div class="card" id="riepilogo" hidden>
+    <div class="grid">
+      <div><div class="k">Mese target</div><div class="big" id="target"></div></div>
+      <div><div class="k">Leva</div><div class="big" id="leva"></div></div>
+      <div><div class="k">Overlay</div><div class="v" id="overlay"></div></div>
+      <div><div class="k">Quota trend</div><div class="v" id="quota"></div></div>
+      <div><div class="k">Bond</div><div class="v" id="bond"></div></div>
+      <div><div class="k">Stile azioni</div><div class="v" id="stile"></div></div>
+    </div>
+  </div>
+
+  <div class="card" id="tabella" hidden>
+    <table>
+      <thead><tr><th>Voce</th><th>% NAV</th><th>su 100.000 €</th></tr></thead>
+      <tbody id="corpo"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="note" hidden>
+    <div class="note" id="note-testo"></div>
+  </div>
+
+  <div class="card err" id="errore" hidden></div>
+</main>
+<script>
+const fmt = (v, d = 2) => Number(v).toLocaleString("it-IT", { minimumFractionDigits: d, maximumFractionDigits: d });
+const eur = v => Number(v).toLocaleString("it-IT", { maximumFractionDigits: 0 });
+
+async function carica() {
+  try {
+    const r = await fetch("risultati.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("risultati.json non trovato (" + r.status + ")");
+    const d = await r.json();
+    document.getElementById("sub").textContent =
+      "Dati chiusi al " + d.dati_fino_al + " · aggiornato il " + d.aggiornato_il.replace("T", " ").replace("Z", " UTC");
+    document.getElementById("target").textContent = d.target_per;
+    document.getElementById("leva").textContent = fmt(d.leva) + "×";
+    document.getElementById("overlay").textContent = fmt(d.overlay_pct, 0) + "%";
+    document.getElementById("quota").textContent = fmt(d.quota_trend_pct, 0) + "%";
+    document.getElementById("bond").textContent = d.bond_investito ? "investito" : "in cash";
+    document.getElementById("stile").textContent =
+      "value " + fmt(d.value_pct, 0) + "% / growth " + fmt(d.growth_pct, 0) + "%";
+
+    const corpo = document.getElementById("corpo");
+    corpo.innerHTML = "";
+    for (const p of d.posizioni) {
+      const tr = document.createElement("tr");
+      if (p.voce === "cash / prestito") tr.className = "total";
+      tr.innerHTML = "<td></td><td></td><td></td>";
+      tr.children[0].textContent = p.voce;
+      tr.children[1].textContent = fmt(p.peso_pct) + "%";
+      tr.children[2].textContent = eur(p.euro_100k);
+      corpo.appendChild(tr);
+    }
+
+    const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
+      .map(([k, v]) => k + " " + fmt(v, 1) + "%").join(", ");
+    const trend = d.trend.map(t => t.voce.replace("trend - ", "") + " " + fmt(t.peso_pct) + "%").join(", ");
+    document.getElementById("note-testo").innerHTML =
+      "<b>Difensivo:</b> " + dif + "<br>" +
+      "<b>Trend:</b> " + (trend || "nessuna gamba") + "<br>" +
+      "<b>Metallo:</b> oro " + fmt(d.oro_pct) + "% / argento " + fmt(d.argento_pct) + "% " +
+      "(segnale " + fmt(d.segnale_oro) + ")<br>" +
+      "<b>BTC/ETH:</b> " + fmt(d.btc_pct) + "% / " + fmt(d.eth_pct) + "% " +
+      "(segnale " + fmt(d.segnale_btc_eth) + ")<br>" +
+      "<b>Tasso reale 10Y:</b> " + fmt(d.tasso_reale_10y) + "% (" + d.tasso_reale_mese + ") · " +
+      "<b>decennale in euro:</b> " + fmt(d.decennale_euro_pct) + "%" +
+      (d.bond_fuori_trend ? " · bond fuori dal trend" : "") +
+      "<br><br>Pesi in % del NAV. Il cash/prestito negativo e' il finanziamento della leva. " +
+      "Segnali calcolati sull'ultimo mese chiuso e validi per il mese successivo.";
+
+    for (const id of ["riepilogo", "tabella", "note"]) document.getElementById(id).hidden = false;
+  } catch (e) {
+    const box = document.getElementById("errore");
+    box.textContent = "Errore nel caricamento: " + e.message;
+    box.hidden = false;
+  }
+}
+carica();
+</script>
+</body>
+</html>

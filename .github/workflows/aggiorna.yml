@@ -1,0 +1,43 @@
+name: Aggiorna target mensile
+
+on:
+  schedule:
+    # giorni 1-5 di ogni mese alle 06:00 UTC; se il mese e' gia' fatto lo script esce
+    - cron: "0 6 1-5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Aggiorna dati e calcola target
+        run: python aggiorna.py
+
+      - name: Salva le modifiche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Aggiorna target mensile ($(date -u +%Y-%m-%d))"
+            git push
+          fi
