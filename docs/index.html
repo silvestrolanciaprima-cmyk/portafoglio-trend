@@ -10,7 +10,8 @@
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
          line-height: 1.45; background: #f6f7f9; color: #111; }
   @media (prefers-color-scheme: dark) { body { background: #0f1115; color: #e8eaed; }
-    .card { background: #171a21 !important; } th { background: #1f2430 !important; } }
+    .card { background: #171a21 !important; } th { background: #1f2430 !important; }
+    input { background: #0f1115 !important; color: #e8eaed !important; } }
   main { max-width: 760px; margin: 0 auto; padding: 20px 14px 40px; }
   h1 { font-size: 1.35rem; margin: 0 0 4px; }
   .sub { color: #6b7280; font-size: .9rem; margin-bottom: 16px; }
@@ -27,6 +28,23 @@
   tr.total td { font-weight: 700; }
   .note { font-size: .82rem; color: #6b7280; }
   .err { color: #b91c1c; }
+  .riga-importo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .riga-importo label { font-size: .86rem; color: #6b7280; }
+  .riga-importo input { font: inherit; font-size: 1rem; padding: 6px 10px; border: 1px solid #0003;
+                        border-radius: 8px; width: 160px; background: #fff; color: inherit; }
+  .riga-importo input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+                flex-wrap: wrap; margin-bottom: 6px; }
+  .chart-wrap { position: relative; width: 100%; }
+  #grafico { width: 100%; height: 250px; display: block; touch-action: pan-y; }
+  .tooltip { position: absolute; pointer-events: none; background: #111d; color: #fff;
+             font-size: .78rem; padding: 5px 8px; border-radius: 6px; white-space: nowrap;
+             transform: translate(-50%, -100%); }
+  .chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .78rem;
+                  color: #6b7280; margin-top: 4px; }
+  .legend-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--accent);
+                 vertical-align: middle; margin-right: 4px; }
+  .legend-line.dash { border-top-style: dashed; border-top-color: #d97706; }
 </style>
 </head>
 <body>
@@ -46,10 +64,31 @@
   </div>
 
   <div class="card" id="tabella" hidden>
+    <div class="riga-importo">
+      <label for="importo">Importo del portafoglio (€)</label>
+      <input id="importo" type="number" inputmode="decimal" min="0" step="1000" value="100000"
+             aria-label="Importo del portafoglio in euro">
+    </div>
     <table>
-      <thead><tr><th>Voce</th><th>% NAV</th><th>su 100.000 €</th></tr></thead>
+      <thead><tr><th>Voce</th><th>% NAV</th><th id="intestazione-valore">Valore su 100.000 €</th></tr></thead>
       <tbody id="corpo"></tbody>
     </table>
+  </div>
+
+  <div class="card" id="grafico-card" hidden>
+    <div class="chart-head">
+      <div>
+        <div class="k">Andamento del portafoglio</div>
+        <div class="v" id="grafico-titolo">Ultimi 12 mesi</div>
+      </div>
+      <div class="big" id="grafico-var"></div>
+    </div>
+    <div class="chart-wrap" id="chart-wrap">
+      <canvas id="grafico"></canvas>
+      <div class="tooltip" id="tooltip" hidden></div>
+    </div>
+    <div class="chart-legend" id="grafico-legenda"></div>
+    <div class="note" id="grafico-nota" style="margin-top:6px"></div>
   </div>
 
   <div class="card" id="note" hidden>
@@ -61,6 +100,180 @@
 <script>
 const fmt = (v, d = 2) => Number(v).toLocaleString("it-IT", { minimumFractionDigits: d, maximumFractionDigits: d });
 const eur = v => Number(v).toLocaleString("it-IT", { maximumFractionDigits: 0 });
+const fmtData = s => new Date(s + "T00:00:00").toLocaleDateString("it-IT",
+  { day: "2-digit", month: "short", year: "numeric" });
+
+let grafico = null;
+let hoverIdx = -1;
+let chartGeom = null;
+
+function aggiornaImporto() {
+  const inp = document.getElementById("importo");
+  let importo = inp.valueAsNumber;
+  if (!Number.isFinite(importo) || importo < 0) importo = 0;
+  document.getElementById("intestazione-valore").textContent = "Valore su " + eur(importo) + " €";
+  for (const tr of document.getElementById("corpo").children) {
+    tr.children[2].textContent = eur(importo * Number(tr.dataset.peso) / 100);
+  }
+}
+
+function disegnaGrafico() {
+  if (!grafico || !grafico.punti || grafico.punti.length < 2) return;
+  const canvas = document.getElementById("grafico");
+  const wrap = document.getElementById("chart-wrap");
+  const cssW = Math.max(280, wrap.clientWidth);
+  const cssH = 250;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.height = cssH + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = cssW, h = cssH;
+  const p = grafico.punti;
+  const vals = p.map(x => (x.v / grafico.base - 1) * 100);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (max - min < 0.5) { max += 0.5; min -= 0.5; }
+  const margine = (max - min) * 0.08;
+  min -= margine; max += margine;
+  const padL = 44, padR = 10, padT = 14, padB = 26;
+  const xOf = i => padL + (w - padL - padR) * i / (p.length - 1);
+  const yOf = v => padT + (h - padT - padB) * (1 - (v - min) / (max - min));
+  chartGeom = { w, padL, padR, p, vals, ys: vals.map(yOf) };
+
+  const isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const gridColor = isDark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.10)";
+  const textColor = isDark ? "#9ca3af" : "#6b7280";
+  const linea = isDark ? "#60a5fa" : "#2563eb";
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.lineWidth = 1;
+
+  const nTicks = 4;
+  const dec = Math.abs(max - min) < 10 ? 1 : 0;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let i = 0; i <= nTicks; i++) {
+    const v = min + (max - min) * i / nTicks;
+    const y = yOf(v);
+    ctx.strokeStyle = gridColor;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillStyle = textColor;
+    ctx.fillText(fmt(v, dec) + "%", padL - 6, y);
+  }
+
+  const nx = Math.min(5, Math.max(2, Math.floor(w / 110)));
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let j = 0; j < nx; j++) {
+    const i = Math.round((p.length - 1) * j / (nx - 1));
+    const d = new Date(p[i].d + "T00:00:00");
+    ctx.fillText(d.toLocaleDateString("it-IT", { month: "short", year: "2-digit" }), xOf(i), h - padB + 6);
+  }
+
+  // riempimento sotto la linea
+  const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+  grad.addColorStop(0, isDark ? "rgba(96,165,250,.22)" : "rgba(37,99,235,.16)");
+  grad.addColorStop(1, "rgba(37,99,235,0)");
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(vals[0]));
+  for (let i = 1; i < p.length; i++) ctx.lineTo(xOf(i), yOf(vals[i]));
+  ctx.lineTo(xOf(p.length - 1), h - padB);
+  ctx.lineTo(xOf(0), h - padB);
+  ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+
+  const path = (from, to) => {
+    ctx.beginPath();
+    for (let i = from; i <= to; i++) {
+      const x = xOf(i), y = yOf(vals[i]);
+      if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  };
+  let split = p.findIndex(x => x.d > grafico.chiuso_fino_al);
+  if (split <= 0) split = p.length;
+  ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 2;
+  if (split >= p.length) {
+    ctx.strokeStyle = linea; path(0, p.length - 1); ctx.stroke();
+  } else {
+    if (split > 1) { ctx.strokeStyle = linea; path(0, split - 1); ctx.stroke(); }
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#d97706";
+    path(split - 1, p.length - 1); ctx.stroke(); ctx.restore();
+  }
+
+  if (hoverIdx >= 0) {
+    const x = xOf(hoverIdx), y = yOf(vals[hoverIdx]);
+    ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
+    ctx.fillStyle = hoverIdx >= split ? "#d97706" : linea;
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = isDark ? "#171a21" : "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+  } else {
+    const x = xOf(p.length - 1), y = yOf(vals[p.length - 1]);
+    ctx.fillStyle = split < p.length ? "#d97706" : linea;
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function setupGrafico() {
+  const p = grafico.punti;
+  if (!p || p.length < 2) return;
+  document.getElementById("grafico-card").hidden = false;
+  document.getElementById("grafico-titolo").textContent =
+    "Ultimi 12 mesi · " + fmtData(grafico.inizio) + " – " + fmtData(grafico.fine);
+  const var12 = p[p.length - 1].v / grafico.base - 1;
+  const elVar = document.getElementById("grafico-var");
+  elVar.textContent = (var12 >= 0 ? "+" : "") + fmt(100 * var12) + "%";
+  elVar.style.color = var12 >= 0 ? "#16a34a" : "#dc2626";
+
+  const inCorso = grafico.mese_in_corso || grafico.fine > grafico.chiuso_fino_al;
+  document.getElementById("grafico-legenda").innerHTML = inCorso
+    ? '<span><span class="legend-line"></span>mesi chiusi</span>' +
+      '<span><span class="legend-line dash"></span>mese in corso (stima)</span>'
+    : '<span><span class="legend-line"></span>andamento</span>';
+  document.getElementById("grafico-nota").textContent =
+    "Base 100 al " + fmtData(grafico.base_al) + " · dal " + fmtData(grafico.inizio) +
+    " al " + fmtData(grafico.fine) + ". I mesi chiusi usano i rendimenti del modello di produzione; " +
+    (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
+             : "i punti giornalieri seguono i prezzi di mercato.");
+  disegnaGrafico();
+}
+
+function caricaGrafico() {
+  const canvas = document.getElementById("grafico");
+  const tooltip = document.getElementById("tooltip");
+  canvas.addEventListener("pointermove", e => {
+    if (!chartGeom || !grafico) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const g = chartGeom;
+    const i = Math.max(0, Math.min(g.p.length - 1,
+      Math.round((x - g.padL) / (g.w - g.padL - g.padR) * (g.p.length - 1))));
+    if (i !== hoverIdx) { hoverIdx = i; disegnaGrafico(); }
+    const d = new Date(g.p[i].d + "T00:00:00");
+    const v = g.vals[i];
+    tooltip.innerHTML = d.toLocaleDateString("it-IT", { day: "2-digit", month: "short", year: "numeric" }) +
+      "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(g.p[i].v, 1);
+    const left = Math.min(Math.max(xOfForTooltip(i), 55), g.w - 55);
+    tooltip.style.left = left + "px";
+    tooltip.style.top = Math.max(24, g.ys[i] - 6) + "px";
+    tooltip.hidden = false;
+  });
+  canvas.addEventListener("pointerleave", () => {
+    hoverIdx = -1; tooltip.hidden = true; disegnaGrafico();
+  });
+  window.addEventListener("resize", () => { if (grafico) disegnaGrafico(); });
+  fetch("grafico.json?t=" + Date.now(), { cache: "no-store" })
+    .then(r => r.ok ? r.json() : null)
+    .then(g => { if (g) { grafico = g; setupGrafico(); } })
+    .catch(() => {});
+}
+
+function xOfForTooltip(i) {
+  const g = chartGeom;
+  return g.padL + (g.w - g.padL - g.padR) * i / (g.p.length - 1);
+}
+
+document.getElementById("importo").addEventListener("input", aggiornaImporto);
 
 async function carica() {
   try {
@@ -82,12 +295,13 @@ async function carica() {
     for (const p of d.posizioni) {
       const tr = document.createElement("tr");
       if (p.voce === "cash / prestito") tr.className = "total";
+      tr.dataset.peso = p.peso_pct;
       tr.innerHTML = "<td></td><td></td><td></td>";
       tr.children[0].textContent = p.voce;
       tr.children[1].textContent = fmt(p.peso_pct) + "%";
-      tr.children[2].textContent = eur(p.euro_100k);
       corpo.appendChild(tr);
     }
+    aggiornaImporto();
 
     const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
       .map(([k, v]) => k + " " + fmt(v, 1) + "%").join(", ");
@@ -110,6 +324,7 @@ async function carica() {
       "Segnali calcolati sull'ultimo mese chiuso e validi per il mese successivo.";
 
     for (const id of ["riepilogo", "tabella", "note"]) document.getElementById(id).hidden = false;
+    caricaGrafico();
   } catch (e) {
     const box = document.getElementById("errore");
     box.textContent = "Errore nel caricamento: " + e.message;

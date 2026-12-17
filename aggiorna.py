@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 DOCS = ROOT / "docs"
 RISULTATI = DOCS / "risultati.json"
 STORICO = DOCS / "storico.json"
+GRAFICO = DOCS / "grafico.json"
 
 MESI_IT = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
            "agosto", "settembre", "ottobre", "novembre", "dicembre")
@@ -56,6 +57,21 @@ FUTURES = (
     ("dati_lunghi/comm_monthly.csv", "oil", "CL=F", "%Y-%m-%d"),
     ("dati_lunghi/comm_monthly.csv", "soybeans", "ZS=F", "%Y-%m-%d"),
 )
+
+# mappa per il grafico giornaliero: voce del portafoglio -> (ticker, valuta)
+MAP_GIORNALIERO = {
+    "azioni - value": ("IWD", "usd"), "azioni - growth": ("IWF", "usd"),
+    "azioni - staples": ("XLP", "usd"), "azioni - healthcare": ("XLV", "usd"),
+    "azioni - energy": ("XLE", "usd"), "azioni - utilities": ("XLU", "usd"),
+    "azioni - BRK-B": ("BRK-B", "usd"), "metallo - oro": ("GC=F", "usd"),
+    "metallo - argento": ("SI=F", "usd"), "bond EM710": ("EM710.MI", "eur"),
+    "bitcoin - BTC": ("BTC-USD", "usd"), "bitcoin - ETH": ("ETH-USD", "usd"),
+    "trend - azioni": ("SPY+IWD", "usd"), "trend - bond": ("EM710.MI", "eur"),
+    "trend - oro": ("GC=F", "usd"), "trend - argento": ("SI=F", "usd"),
+    "trend - cacao": ("CC=F", "usd"), "trend - zucchero": ("SB=F", "usd"),
+    "trend - caffe": ("KC=F", "usd"), "trend - rame": ("HG=F", "usd"),
+    "trend - palladio": ("PA=F", "usd"), "trend - petrolio": ("CL=F", "usd"),
+}
 
 
 def ultimo_mese_chiuso(oggi: pd.Timestamp | None = None) -> pd.Timestamp:
@@ -212,7 +228,140 @@ def aggiorna_dati(L: pd.Timestamp):
     aggiorna_reale(L)
 
 
-def calcola_target(L: pd.Timestamp) -> dict:
+def calcola_grafico(L: pd.Timestamp, dates, rf, S, seg_be, W_legs) -> dict:
+    """Serie giornaliera del portafoglio per i 12 mesi di calendario che finiscono nel mese
+    dell'ultimo dato disponibile: i mesi chiusi sono ancorati ai rendimenti mensili di
+    produzione, il mese in corso e' una stima con i pesi del target."""
+    import portafoglio_trend as pt
+
+    n = len(dates)
+    oggi = pd.Timestamp.today().normalize()
+    tickers = sorted({tk for tk, _ in MAP_GIORNALIERO.values() if "+" not in tk}
+                     | {"SPY", "IWD", "EURUSD=X"})
+    inizio_scarico = (oggi - pd.DateOffset(months=13)).strftime("%Y-%m-%d")
+    dl = scarica_yf(tickers, inizio_scarico, oggi + pd.Timedelta(days=1))
+    mancanti = [t for t in tickers if t not in dl.columns]
+    if mancanti:
+        raise RuntimeError("dati giornalieri mancanti: " + ", ".join(mancanti))
+    ultima = min(dl[t].dropna().index.max() for t in tickers)
+    fine = min(oggi - pd.Timedelta(days=1), ultima)
+    dl = dl[dl.index <= fine].ffill().bfill()
+    if len(dl) < 5:
+        raise RuntimeError("storico giornaliero troppo corto")
+    fine = pd.Timestamp(dl.index[-1]).normalize()
+    ret = dl.pct_change().fillna(0.0)
+    fx = dl["EURUSD=X"]
+    fxr_d = (fx.shift(1) / fx).fillna(1.0)
+    Rd = pd.DataFrame(index=dl.index)
+    for voce, (tk, valuta) in MAP_GIORNALIERO.items():
+        if "+" in tk:
+            a, b = tk.split("+")
+            base = 0.5 * (ret[a] + ret[b])
+        else:
+            base = ret[tk]
+        Rd[voce] = (1 + base) * fxr_d - 1 if valuta == "usd" else base
+
+    mese_fine = fine.to_period("M")
+    mesi = pd.period_range(mese_fine - 11, mese_fine, freq="M")
+    inizio = mesi[0].start_time.normalize()
+    prima = dl.index[dl.index < inizio]
+    base_date = pd.Timestamp(prima.max()).normalize() if len(prima) else inizio
+    idx = dl.index[(dl.index >= base_date) & (dl.index <= fine)]
+
+    def pesi_mese(i):
+        leva = float(S["leva"]) if i == n - 1 else float(S["leva_serie"][i])
+        az = float(S["a1"][i]) * leva
+        wv = float(S["w_val"][i])
+        wd = np.asarray(S["W_dif_raw"][i], float)
+        dose_oro = min(1.0, max(0.0, 0.5 + 0.5 * float(S["seg_oro"].iloc[i])))
+        met = float(S["g0"][i]) * leva
+        bond = float(S["b0"][i])
+        dose_btc = min(1.0, max(0.0, 0.5 + 0.5 * float(seg_be.iloc[i])))
+        btc = float(S["w_btc"][i]) * dose_btc
+        eth = float(S["w_btc"][i]) * (1 - dose_btc)
+        q = float(S["q"][i])
+        if i < n - 1:
+            tr = q * W_legs.iloc[i + 1].reindex(S["R"].columns).to_numpy(dtype=float)
+        else:
+            tr = pt.spalma_piccoli(q * np.asarray(S["w_tr"], float), 1.0)[0]
+        d = {"azioni - value": az * (1 - pt.PESO_DIFENSIVO) * wv,
+             "azioni - growth": az * (1 - pt.PESO_DIFENSIVO) * (1 - wv)}
+        for nome, w in zip(pt.NOMI_DIF, wd):
+            d[f"azioni - {nome}"] = az * pt.PESO_DIFENSIVO * float(w)
+        d["metallo - oro"] = met * dose_oro
+        d["metallo - argento"] = met * (1 - dose_oro)
+        d["bond EM710"] = bond
+        d["bitcoin - BTC"] = btc
+        d["bitcoin - ETH"] = eth
+        for c, w in zip(S["R"].columns, tr):
+            d[f"trend - {c}"] = float(w)
+        d["cash / prestito"] = 1.0 - sum(d.values())
+        return d
+
+    def mese_end(m):
+        return (m.start_time.normalize() + pd.offsets.MonthEnd(0)).normalize()
+
+    r_prod = pd.Series(S["r0"] + (np.asarray(S["leva_serie"]) - 1) * S["Lb"],
+                       index=dates[1:])
+    punti = [{"d": base_date.strftime("%Y-%m-%d"), "v": 100.0}]
+    nav = 100.0
+    w_prev = None
+    for m in mesi:
+        dec = (m.start_time.normalize() - pd.Timedelta(days=1)).normalize()
+        if dec > dates[-1]:
+            i = n - 1
+        else:
+            pos = int(dates.get_indexer([dec])[0])
+            if pos < 0:
+                continue
+            i = pos
+        w = pesi_mese(i)
+        fine_mese = min(fine, mese_end(m))
+        giorni = idx[(idx >= m.start_time.normalize()) & (idx <= fine_mese)]
+        if len(giorni) == 0:
+            continue
+        rfi = float(rf[i])
+        vals = {k: float(v) for k, v in w.items()
+                if k != "cash / prestito" and abs(v) > 1e-12}
+        cassa = float(w.get("cash / prestito", 0.0))
+        tot_prec = sum(vals.values()) + cassa
+        pr = []
+        for d in giorni:
+            for k in vals:
+                vals[k] *= 1.0 + float(Rd.at[d, k])
+            tasso = ((rfi + float(pt.o.SPREAD)) if cassa < 0 else rfi) / 365.0
+            cassa *= 1.0 + tasso
+            tot = sum(vals.values()) + cassa
+            pr.append(tot / tot_prec - 1.0)
+            tot_prec = tot
+        pr = np.asarray(pr, dtype=float)
+        if mese_end(m) <= L:
+            tgt = float(r_prod.loc[mese_end(m)])
+            sim = float(np.prod(1 + pr) - 1.0)
+            if sim > -1 and len(pr):
+                k = ((1 + tgt) / (1 + sim)) ** (1.0 / len(pr))
+                pr = (1 + pr) * k - 1.0
+        elif w_prev is not None:
+            turn = sum(abs(w.get(x, 0.0) - w_prev.get(x, 0.0))
+                       for x in set(w) | set(w_prev))
+            pr[0] -= pt.COSTO_LATO * turn
+        for d, r in zip(giorni, pr):
+            nav *= 1.0 + float(r)
+            punti.append({"d": d.strftime("%Y-%m-%d"), "v": round(nav, 4)})
+        w_prev = w
+    return {
+        "aggiornato_il": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "inizio": inizio.strftime("%Y-%m-%d"),
+        "base_al": base_date.strftime("%Y-%m-%d"),
+        "fine": fine.strftime("%Y-%m-%d"),
+        "chiuso_fino_al": L.strftime("%Y-%m-%d"),
+        "mese_in_corso": bool(fine > L),
+        "base": 100.0,
+        "punti": punti,
+    }
+
+
+def calcola_target(L: pd.Timestamp):
     import portafoglio_trend as pt
 
     dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px = pt.carica_tutto()
@@ -321,7 +470,13 @@ def calcola_target(L: pd.Timestamp) -> dict:
         "segnale_btc_eth": round(float(seg_be.iloc[-1]), 2),
         "dose_btc_pct": round(100 * dose_btc, 0),
     }
-    return out
+    W_legs, _ = pt.spalma_sleeve(pt.tsmom(S["R"])[1], S["q"])
+    try:
+        grafico = calcola_grafico(L, dates, rf, S, seg_be, W_legs)
+    except Exception as e:
+        print(f"ATTENZIONE: grafico non aggiornato ({e})")
+        grafico = None
+    return out, grafico
 
 
 def salva_storico(res: dict):
@@ -349,23 +504,31 @@ def main():
     if RISULTATI.exists() and not args.forza:
         try:
             vecchio = json.loads(RISULTATI.read_text(encoding="utf-8"))
-            if vecchio.get("dati_fino_al") == L.strftime("%Y-%m-%d"):
-                print(f"gia' aggiornato al {L:%Y-%m-%d}: target {vecchio.get('target_per')}")
-                return
+            if vecchio.get("dati_fino_al") == L.strftime("%Y-%m-%d") and GRAFICO.exists():
+                g_vecchio = json.loads(GRAFICO.read_text(encoding="utf-8"))
+                if g_vecchio.get("fine", "") >= L.strftime("%Y-%m-%d"):
+                    print(f"gia' aggiornato al {L:%Y-%m-%d}: target {vecchio.get('target_per')}")
+                    return
         except Exception:
             pass
 
     if not args.solo_calcolo:
         aggiorna_dati(L)
 
-    res = calcola_target(L)
+    res, grafico = calcola_target(L)
     DOCS.mkdir(exist_ok=True)
     RISULTATI.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     salva_storico(res)
+    if grafico is not None:
+        GRAFICO.write_text(json.dumps(grafico, ensure_ascii=False, separators=(",", ":")),
+                           encoding="utf-8")
     print(f"\ntarget {res['target_per']} (dati al {res['dati_fino_al']}): leva {res['leva']:.2f}x")
     for p in res["posizioni"]:
         print(f"  {p['voce']:24s} {p['peso_pct']:8.2f}%  {p['euro_100k']:10,.0f}")
-    print(f"\nscritto {RISULTATI.relative_to(ROOT)}")
+    if grafico is not None:
+        print(f"grafico giornaliero: {len(grafico['punti'])} punti, "
+              f"{grafico['inizio']} -> {grafico['fine']} (base 100 al {grafico['base_al']})")
+    print(f"\nscritti {RISULTATI.relative_to(ROOT)}" + (", grafico.json" if grafico is not None else ""))
 
 
 if __name__ == "__main__":
