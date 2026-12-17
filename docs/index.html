@@ -91,9 +91,10 @@ async function carica() {
 
     const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
       .map(([k, v]) => k + " " + fmt(v, 1) + "%").join(", ");
-    const trend = d.trend.map(t => t.voce.replace("trend - ", "") + " " + fmt(t.peso_pct) + "%").join(", ");
+    const trend = d.trend.filter(t => Math.abs(t.peso_pct) >= 0.01)
+      .map(t => t.voce.replace("trend - ", "") + " " + fmt(t.peso_pct) + "%").join(", ");
     document.getElementById("note-testo").innerHTML =
-      "<b>Difensivo:</b> " + dif + "<br>" +
+      "<b>Difensivo (quote del blocco):</b> " + dif + "<br>" +
       "<b>Trend:</b> " + (trend || "nessuna gamba") + "<br>" +
       "<b>Metallo:</b> oro " + fmt(d.oro_pct) + "% / argento " + fmt(d.argento_pct) + "% " +
       "(segnale " + fmt(d.segnale_oro) + ")<br>" +
