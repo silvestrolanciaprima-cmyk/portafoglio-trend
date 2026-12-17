@@ -238,11 +238,54 @@ def calcola_target(L: pd.Timestamp) -> dict:
             tab.loc[i, "peso % NAV"] = round(100 * w_btc_tot * dose_btc, 2)
         elif row["asset"] == "bitcoin - ETH":
             tab.loc[i, "peso % NAV"] = round(100 * w_btc_tot * (1 - dose_btc), 2)
+    # il trend su azioni, bond, oro e argento si somma alle voci corrispondenti;
+    # restano come righe a parte solo le merci del trend (se diverse da zero)
+    trend_tutte = [{"voce": str(r["asset"]), "peso_pct": float(r["peso % NAV"])}
+                   for _, r in tab[tab["asset"].str.startswith("trend - ")].iterrows()]
+
+    def _idx(nome):
+        m = tab.index[tab["asset"] == nome]
+        return int(m[0]) if len(m) else None
+
+    def _add(nome, delta):
+        i = _idx(nome)
+        if i is not None:
+            tab.loc[i, "peso % NAV"] = round(float(tab.loc[i, "peso % NAV"]) + delta, 2)
+
+    i_ta = _idx("trend - azioni")
+    if i_ta is not None:
+        ta = float(tab.loc[i_ta, "peso % NAV"])
+        iv, ig = _idx("azioni - value"), _idx("azioni - growth")
+        v = float(tab.loc[iv, "peso % NAV"]) if iv is not None else 0.0
+        g = float(tab.loc[ig, "peso % NAV"]) if ig is not None else 0.0
+        tot = v + g
+        if tot > 0:
+            if iv is not None:
+                tab.loc[iv, "peso % NAV"] = round(v + ta * v / tot, 2)
+            if ig is not None:
+                tab.loc[ig, "peso % NAV"] = round(g + ta * g / tot, 2)
+        elif iv is not None:
+            tab.loc[iv, "peso % NAV"] = round(v + ta, 2)
+    for nome_trend, nome_voce in (("trend - bond", "bond EM710"),
+                                  ("trend - oro", "metallo - oro"),
+                                  ("trend - argento", "metallo - argento")):
+        it = _idx(nome_trend)
+        if it is not None:
+            _add(nome_voce, float(tab.loc[it, "peso % NAV"]))
+
+    assorbite = {"trend - azioni", "trend - bond", "trend - oro", "trend - argento"}
+    merci = tab[tab["asset"].str.startswith("trend - ") & ~tab["asset"].isin(assorbite)].copy()
+    merci_nonzero = merci[merci["peso % NAV"].abs() >= 0.005]
+    corpo = tab[~tab["asset"].str.startswith("trend - ") & (tab["asset"] != "cash / prestito")]
+    cassa = tab[tab["asset"] == "cash / prestito"]
+    tab = pd.concat([corpo, merci_nonzero, cassa], ignore_index=True)
     tab["su 100.000"] = (1000 * tab["peso % NAV"]).round(0)
 
     posizioni = [{"voce": str(r["asset"]), "peso_pct": float(r["peso % NAV"]),
                   "euro_100k": float(r["su 100.000"])} for _, r in tab.iterrows()]
     per_voce = {p["voce"]: p["peso_pct"] for p in posizioni}
+    trend_merci = [{"voce": str(r["asset"]).replace("trend - ", ""),
+                    "peso_pct": float(r["peso % NAV"])} for _, r in merci.iterrows()]
 
     mese_dopo = MESI_IT[L.month % 12]
     anno_dopo = L.year + (1 if L.month == 12 else 0)
@@ -268,7 +311,8 @@ def calcola_target(L: pd.Timestamp) -> dict:
         "btc_pct": per_voce.get("bitcoin - BTC", 0.0),
         "eth_pct": per_voce.get("bitcoin - ETH", 0.0),
         "cash_pct": per_voce.get("cash / prestito", 0.0),
-        "trend": [p for p in posizioni if p["voce"].startswith("trend - ")],
+        "trend": trend_tutte,
+        "trend_merci": trend_merci,
         "posizioni": posizioni,
         "tasso_reale_10y": round(float(real_ok.iloc[-1]), 2),
         "tasso_reale_mese": real_ok.index[-1].strftime("%Y-%m"),

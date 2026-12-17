@@ -1,5 +1,5 @@
 {
-  "aggiornato_il": "2026-12-17T15:43:31Z",
+  "aggiornato_il": "2026-12-17T15:58:46Z",
   "dati_fino_al": "2026-11-30",
   "target_per": "dicembre 2026",
   "leva": 2.2,
@@ -18,67 +18,83 @@
   },
   "oro_pct": 60.76,
   "argento_pct": 0.0,
-  "bond_pct": 12.26,
+  "bond_pct": 7.6,
   "btc_pct": 7.5,
   "eth_pct": 2.5,
   "cash_pct": -94.91,
   "trend": [
     {
       "voce": "trend - azioni",
-      "peso_pct": 6.29,
-      "euro_100k": 6290.0
+      "peso_pct": 6.29
     },
     {
       "voce": "trend - bond",
-      "peso_pct": -4.66,
-      "euro_100k": -4660.0
+      "peso_pct": -4.66
     },
     {
       "voce": "trend - oro",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - argento",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - cacao",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - zucchero",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - caffe",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - rame",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - palladio",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
     },
     {
       "voce": "trend - petrolio",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
+      "peso_pct": 0.0
+    }
+  ],
+  "trend_merci": [
+    {
+      "voce": "cacao",
+      "peso_pct": 0.0
+    },
+    {
+      "voce": "zucchero",
+      "peso_pct": 0.0
+    },
+    {
+      "voce": "caffe",
+      "peso_pct": 0.0
+    },
+    {
+      "voce": "rame",
+      "peso_pct": 0.0
+    },
+    {
+      "voce": "palladio",
+      "peso_pct": 0.0
+    },
+    {
+      "voce": "petrolio",
+      "peso_pct": 0.0
     }
   ],
   "posizioni": [
     {
       "voce": "azioni - value",
-      "peso_pct": 66.16,
-      "euro_100k": 66160.0
+      "peso_pct": 72.45,
+      "euro_100k": 72450.0
     },
     {
       "voce": "azioni - growth",
@@ -122,8 +138,8 @@
     },
     {
       "voce": "bond EM710",
-      "peso_pct": 12.26,
-      "euro_100k": 12260.0
+      "peso_pct": 7.6,
+      "euro_100k": 7600.0
     },
     {
       "voce": "bitcoin - BTC",
@@ -134,56 +150,6 @@
       "voce": "bitcoin - ETH",
       "peso_pct": 2.5,
       "euro_100k": 2500.0
-    },
-    {
-      "voce": "trend - azioni",
-      "peso_pct": 6.29,
-      "euro_100k": 6290.0
-    },
-    {
-      "voce": "trend - bond",
-      "peso_pct": -4.66,
-      "euro_100k": -4660.0
-    },
-    {
-      "voce": "trend - oro",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - argento",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - cacao",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - zucchero",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - caffe",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - rame",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - palladio",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
-    },
-    {
-      "voce": "trend - petrolio",
-      "peso_pct": 0.0,
-      "euro_100k": 0.0
     },
     {
       "voce": "cash / prestito",

@@ -91,11 +91,14 @@ async function carica() {
 
     const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
       .map(([k, v]) => k + " " + fmt(v, 1) + "%").join(", ");
-    const trend = d.trend.filter(t => Math.abs(t.peso_pct) >= 0.01)
-      .map(t => t.voce.replace("trend - ", "") + " " + fmt(t.peso_pct) + "%").join(", ");
+    const trendMerci = (d.trend_merci || []).filter(t => Math.abs(t.peso_pct) >= 0.01)
+      .map(t => t.voce + " " + fmt(t.peso_pct) + "%").join(", ");
     document.getElementById("note-testo").innerHTML =
       "<b>Difensivo (quote del blocco):</b> " + dif + "<br>" +
-      "<b>Trend:</b> " + (trend || "nessuna gamba") + "<br>" +
+      "<b>Trend:</b> azioni, bond, oro e argento sono già sommati alle voci corrispondenti; " +
+      "merci: " + (trendMerci || "tutte a zero") + "<br>" +
+      "<span class=\"note\">Le gambe del trend sotto l'1% del NAV vanno a zero e il loro peso " +
+      "si sposta sulle altre gambe del trend.</span><br>" +
       "<b>Metallo:</b> oro " + fmt(d.oro_pct) + "% / argento " + fmt(d.argento_pct) + "% " +
       "(segnale " + fmt(d.segnale_oro) + ")<br>" +
       "<b>BTC/ETH:</b> " + fmt(d.btc_pct) + "% / " + fmt(d.eth_pct) + "% " +
