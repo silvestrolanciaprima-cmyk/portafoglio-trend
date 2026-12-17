@@ -223,7 +223,7 @@ def calcola_target(L: pd.Timestamp) -> dict:
 
     # dose BTC/ETH fresca: segnale dell'ultimo mese chiuso, con lo stesso Re usato da
     # segnali_di_produzione (tabella_pesi stampa la dose del mese prima)
-    rbtc = pt.costruisci_sei(dates, S["Re"], Rb, Rg, fxr)[0]["bitcoin"].to_numpy()
+    rbtc = pt.costruisci_sei(dates, S["Re"], Rb, S["Rg"], fxr)[0]["bitcoin"].to_numpy()
     reth = pt.ethereum_eur(dates, fxr)
     seg_be = pt.seg_rapporto(rbtc, reth)["rel"]
     dose_btc = 0.5 + 0.5 * float(seg_be.iloc[-1])
