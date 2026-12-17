@@ -112,8 +112,8 @@
   <div class="card" id="sett-card" hidden>
     <div class="chart-head">
       <div>
-        <div class="k">Rendimento settimanale del portafoglio</div>
-        <div class="v" id="sett-titolo">Ultimi 60 mesi</div>
+        <div class="k">Valore del portafoglio (base 100)</div>
+        <div class="v" id="sett-titolo">Settimana per settimana, ultimi 60 mesi</div>
       </div>
       <div class="big" id="sett-var"></div>
     </div>
@@ -190,7 +190,7 @@ function creaGrafico(cfg) {
   function valori(d) {
     const p = d.punti;
     if (cfg.tipo === "cum") return p.map(x => (x.v / d.base - 1) * 100);
-    return p.map(x => x.r);
+    return p.map(x => x.v);
   }
 
   function disegna() {
@@ -207,11 +207,10 @@ function creaGrafico(cfg) {
     const w = cssW, h = cssH;
     const p = d.punti;
     const vals = valori(d);
-    const boll = cfg.tipo === "cum" || cfg.tipo === "sett" ? leggiBoll() : null;
+    const boll = leggiBoll();
     const bb = boll ? bollinger(vals, boll.per, boll.k) : null;
 
     let min = Math.min(...vals), max = Math.max(...vals);
-    if (cfg.tipo === "sett") { min = Math.min(min, 0); max = Math.max(max, 0); }
     if (bb) {
       for (let i = 0; i < vals.length; i++) {
         if (bb.up[i] != null) { max = Math.max(max, bb.up[i]); min = Math.min(min, bb.dn[i]); }
@@ -244,7 +243,7 @@ function creaGrafico(cfg) {
       ctx.strokeStyle = gridColor;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
       ctx.fillStyle = textColor;
-      ctx.fillText(fmt(v, dec) + "%", padL - 6, y);
+      ctx.fillText(fmt(v, dec) + (cfg.tipo === "cum" ? "%" : ""), padL - 6, y);
     }
 
     const nx = Math.min(6, Math.max(2, Math.floor(w / 110)));
@@ -263,7 +262,7 @@ function creaGrafico(cfg) {
     let split = p.findIndex(x => x.d > d.chiuso_fino_al);
     if (split <= 0) split = p.length;
 
-    if (cfg.tipo === "cum") {
+    {
       const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
       grad.addColorStop(0, isDark ? "rgba(96,165,250,.22)" : "rgba(37,99,235,.16)");
       grad.addColorStop(1, "rgba(37,99,235,0)");
@@ -290,25 +289,6 @@ function creaGrafico(cfg) {
         ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#d97706";
         path(split - 1, p.length - 1); ctx.stroke(); ctx.restore();
       }
-    } else {
-      // barre: rendimento settimanale
-      const passo = (w - padL - padR) / Math.max(1, p.length - 1);
-      const barW = Math.max(1, passo * 0.72);
-      const y0 = yOf(0);
-      ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.30)";
-      ctx.beginPath(); ctx.moveTo(padL, y0); ctx.lineTo(w - padR, y0); ctx.stroke();
-      const pos = isDark ? "#60a5fa" : "#2563eb";
-      const neg = "#dc2626";
-      for (let i = 0; i < p.length; i++) {
-        const v = vals[i];
-        const x = xOf(i);
-        const y = ys[i];
-        ctx.globalAlpha = i >= split ? 0.5 : 1;
-        ctx.fillStyle = v >= 0 ? pos : neg;
-        const top = Math.min(y, y0), hh = Math.max(1, Math.abs(y - y0));
-        ctx.fillRect(x - barW / 2, top, barW, hh);
-      }
-      ctx.globalAlpha = 1;
     }
 
     if (bb) {
@@ -344,16 +324,10 @@ function creaGrafico(cfg) {
       ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)";
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
-      if (cfg.tipo === "cum") {
-        ctx.fillStyle = hi >= split ? "#d97706" : linea;
-        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = isDark ? "#171a21" : "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
-      } else {
-        ctx.fillStyle = isDark ? "#171a21" : "#fff";
-        ctx.strokeStyle = linea; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-    } else if (cfg.tipo === "cum") {
+      ctx.fillStyle = hi >= split ? "#d97706" : linea;
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isDark ? "#171a21" : "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+    } else {
       const x = xOf(p.length - 1), y = ys[p.length - 1];
       ctx.fillStyle = split < p.length ? "#d97706" : linea;
       ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
@@ -459,25 +433,28 @@ const graficoSettimanale = creaGrafico({
   titoloId: "sett-titolo", varId: "sett-var", legendaId: "sett-legenda",
   notaId: "sett-nota", bollOn: "boll-on-sett", bollPer: "boll-per-sett",
   bollK: "boll-k-sett", url: "settimanale.json", tipo: "sett",
-  titolo: g => "Ultimi 60 mesi · " + fmtData(g.inizio) + " – " + fmtData(g.fine),
+  titolo: g => "Settimana per settimana · " + fmtData(g.base_al) + " – " + fmtData(g.fine),
   varianza: g => g.punti[g.punti.length - 1].v - 100,
-  legenda: (g, inCorso) => '<span><span class="legend-bar"></span>settimana positiva</span>' +
-    '<span><span class="legend-bar neg"></span>settimana negativa</span>' +
-    (inCorso ? '<span><span class="legend-bar est"></span>mese in corso (stima, più chiaro)</span>' : ""),
+  legenda: (g, inCorso) => inCorso
+    ? '<span><span class="legend-line"></span>settimane chiuse</span>' +
+      '<span><span class="legend-line dash"></span>mese in corso (stima)</span>'
+    : '<span><span class="legend-line"></span>valore del portafoglio</span>',
   nota: g => {
     const inCorso = g.mese_in_corso || g.fine > g.chiuso_fino_al;
-    return "Rendimento di ogni settimana (chiusura di fine settimana), ultimi 60 mesi: dal " +
-      fmtData(g.inizio) + " al " + fmtData(g.fine) + ". Base 100 al " + fmtData(g.base_al) +
+    return "Valore del portafoglio (base 100 al " + fmtData(g.base_al) + ") a fine settimana, " +
+      "ultimi 60 mesi: dal " + fmtData(g.inizio) + " al " + fmtData(g.fine) +
       ". I mesi chiusi usano i rendimenti del modello di produzione; " +
-      (inCorso ? "le ultime settimane sono stimate con i pesi del target." : "seguono i prezzi di mercato.");
+      (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
+               : "i punti seguono i prezzi di mercato.");
   },
   tooltip: (p, v, bb, i) => {
     const dt = new Date(p.d + "T00:00:00");
     let s = "Settimana al " + dt.toLocaleDateString("it-IT",
       { day: "2-digit", month: "short", year: "numeric" }) +
-      "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(p.v, 1);
+      "<br><b>" + fmt(v, 1) + "</b> (base 100)";
+    if (p.r != null) s += " · " + (p.r >= 0 ? "+" : "") + fmt(p.r) + "%";
     if (bb && bb.up[i] != null) {
-      s += "<br>Bollinger: " + fmt(bb.dn[i]) + "% / " + fmt(bb.up[i]) + "%";
+      s += "<br>Bollinger: " + fmt(bb.dn[i], 1) + " / " + fmt(bb.up[i], 1);
     }
     return s;
   },

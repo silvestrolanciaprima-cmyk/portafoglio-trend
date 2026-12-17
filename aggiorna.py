@@ -231,8 +231,9 @@ def aggiorna_dati(L: pd.Timestamp):
 
 def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     """Grafici del portafoglio: serie giornaliera degli ultimi 12 mesi di calendario e
-    rendimento settimanale degli ultimi 60 mesi di calendario. I mesi chiusi sono ancorati
-    ai rendimenti mensili di produzione, il mese in corso e' una stima con i pesi del target."""
+    valore del portafoglio settimana per settimana (base 100) negli ultimi 60 mesi di
+    calendario. I mesi chiusi sono ancorati ai rendimenti mensili di produzione, il mese in
+    corso e' una stima con i pesi del target."""
     import portafoglio_trend as pt
 
     n = len(dates)
@@ -374,13 +375,13 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "punti": punti12,
     }
 
-    # rendimento settimanale: ultimi 60 mesi di calendario, chiusura di fine settimana
+    # valore settimanale: ultimi 60 mesi di calendario, base 100, chiusura di fine settimana
     sett = {}
     for d, v in punti_tutti:
         if d >= inizio:
             sett[d.to_period("W-SUN")] = (d, v)
-    punti_sett = []
-    prec = float(punti_tutti[0][1])
+    punti_sett = [{"d": base_date.strftime("%Y-%m-%d"), "r": None, "v": 100.0}]
+    prec = 100.0
     for wk in sorted(sett):
         d, v = sett[wk]
         punti_sett.append({"d": d.strftime("%Y-%m-%d"),
