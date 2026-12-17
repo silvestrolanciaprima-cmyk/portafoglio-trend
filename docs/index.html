@@ -35,16 +35,29 @@
   .riga-importo input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
                 flex-wrap: wrap; margin-bottom: 6px; }
+  .riga-boll { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px;
+               font-size: .82rem; color: #6b7280; }
+  .riga-boll label { display: inline-flex; align-items: center; gap: 5px; }
+  .riga-boll input[type="number"] { font: inherit; font-size: .85rem; padding: 3px 6px; width: 64px;
+                                    border: 1px solid #0003; border-radius: 6px; background: #fff;
+                                    color: inherit; }
+  .riga-boll input[type="checkbox"] { accent-color: #8b5cf6; }
   .chart-wrap { position: relative; width: 100%; }
-  #grafico { width: 100%; height: 250px; display: block; touch-action: pan-y; }
+  canvas.chart { width: 100%; height: 250px; display: block; touch-action: pan-y; }
   .tooltip { position: absolute; pointer-events: none; background: #111d; color: #fff;
              font-size: .78rem; padding: 5px 8px; border-radius: 6px; white-space: nowrap;
-             transform: translate(-50%, -100%); }
+             transform: translate(-50%, -100%); z-index: 2; }
   .chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .78rem;
                   color: #6b7280; margin-top: 4px; }
   .legend-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--accent);
                  vertical-align: middle; margin-right: 4px; }
   .legend-line.dash { border-top-style: dashed; border-top-color: #d97706; }
+  .legend-line.boll { border-top: 1.5px dashed #8b5cf6; }
+  .legend-line.mid { border-top: 1.5px dashed #9ca3af; }
+  .legend-bar { display: inline-block; width: 8px; height: 10px; vertical-align: middle;
+                margin-right: 4px; background: var(--accent); }
+  .legend-bar.neg { background: #dc2626; }
+  .legend-bar.est { background: #d97706; }
 </style>
 </head>
 <body>
@@ -83,12 +96,38 @@
       </div>
       <div class="big" id="grafico-var"></div>
     </div>
+    <div class="riga-boll">
+      <label><input type="checkbox" id="boll-on-grafico"> Bollinger</label>
+      <label>Periodo (giorni) <input type="number" id="boll-per-grafico" value="20" min="2" max="365" step="1"></label>
+      <label>Sigma <input type="number" id="boll-k-grafico" value="2" min="0.1" max="5" step="0.1"></label>
+    </div>
     <div class="chart-wrap" id="chart-wrap">
-      <canvas id="grafico"></canvas>
+      <canvas id="grafico" class="chart"></canvas>
       <div class="tooltip" id="tooltip" hidden></div>
     </div>
     <div class="chart-legend" id="grafico-legenda"></div>
     <div class="note" id="grafico-nota" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card" id="sett-card" hidden>
+    <div class="chart-head">
+      <div>
+        <div class="k">Rendimento settimanale del portafoglio</div>
+        <div class="v" id="sett-titolo">Ultimi 60 mesi</div>
+      </div>
+      <div class="big" id="sett-var"></div>
+    </div>
+    <div class="riga-boll">
+      <label><input type="checkbox" id="boll-on-sett"> Bollinger</label>
+      <label>Periodo (settimane) <input type="number" id="boll-per-sett" value="20" min="2" max="260" step="1"></label>
+      <label>Sigma <input type="number" id="boll-k-sett" value="2" min="0.1" max="5" step="0.1"></label>
+    </div>
+    <div class="chart-wrap" id="sett-wrap">
+      <canvas id="sett" class="chart"></canvas>
+      <div class="tooltip" id="sett-tooltip" hidden></div>
+    </div>
+    <div class="chart-legend" id="sett-legenda"></div>
+    <div class="note" id="sett-nota" style="margin-top:6px"></div>
   </div>
 
   <div class="card" id="note" hidden>
@@ -103,10 +142,6 @@ const eur = v => Number(v).toLocaleString("it-IT", { maximumFractionDigits: 0 })
 const fmtData = s => new Date(s + "T00:00:00").toLocaleDateString("it-IT",
   { day: "2-digit", month: "short", year: "numeric" });
 
-let grafico = null;
-let hoverIdx = -1;
-let chartGeom = null;
-
 function aggiornaImporto() {
   const inp = document.getElementById("importo");
   let importo = inp.valueAsNumber;
@@ -117,164 +152,336 @@ function aggiornaImporto() {
   }
 }
 
-function disegnaGrafico() {
-  if (!grafico || !grafico.punti || grafico.punti.length < 2) return;
-  const canvas = document.getElementById("grafico");
-  const wrap = document.getElementById("chart-wrap");
-  const cssW = Math.max(280, wrap.clientWidth);
-  const cssH = 250;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
-  canvas.style.height = cssH + "px";
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const w = cssW, h = cssH;
-  const p = grafico.punti;
-  const vals = p.map(x => (x.v / grafico.base - 1) * 100);
-  let min = Math.min(...vals), max = Math.max(...vals);
-  if (max - min < 0.5) { max += 0.5; min -= 0.5; }
-  const margine = (max - min) * 0.08;
-  min -= margine; max += margine;
-  const padL = 44, padR = 10, padT = 14, padB = 26;
-  const xOf = i => padL + (w - padL - padR) * i / (p.length - 1);
-  const yOf = v => padT + (h - padT - padB) * (1 - (v - min) / (max - min));
-  chartGeom = { w, padL, padR, p, vals, ys: vals.map(yOf) };
-
-  const isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const gridColor = isDark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.10)";
-  const textColor = isDark ? "#9ca3af" : "#6b7280";
-  const linea = isDark ? "#60a5fa" : "#2563eb";
-  ctx.clearRect(0, 0, w, h);
-  ctx.font = "11px system-ui, sans-serif";
-  ctx.lineWidth = 1;
-
-  const nTicks = 4;
-  const dec = Math.abs(max - min) < 10 ? 1 : 0;
-  ctx.textAlign = "right"; ctx.textBaseline = "middle";
-  for (let i = 0; i <= nTicks; i++) {
-    const v = min + (max - min) * i / nTicks;
-    const y = yOf(v);
-    ctx.strokeStyle = gridColor;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-    ctx.fillStyle = textColor;
-    ctx.fillText(fmt(v, dec) + "%", padL - 6, y);
-  }
-
-  const nx = Math.min(5, Math.max(2, Math.floor(w / 110)));
-  ctx.textBaseline = "top";
-  for (let j = 0; j < nx; j++) {
-    const i = Math.round((p.length - 1) * j / (nx - 1));
-    const d = new Date(p[i].d + "T00:00:00");
-    const lab = d.toLocaleDateString("it-IT", { month: "short", year: "2-digit" });
-    if (j === 0) { ctx.textAlign = "left"; ctx.fillText(lab, padL, h - padB + 6); }
-    else if (j === nx - 1) { ctx.textAlign = "right"; ctx.fillText(lab, w - padR, h - padB + 6); }
-    else { ctx.textAlign = "center"; ctx.fillText(lab, xOf(i), h - padB + 6); }
-  }
-
-  // riempimento sotto la linea
-  const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
-  grad.addColorStop(0, isDark ? "rgba(96,165,250,.22)" : "rgba(37,99,235,.16)");
-  grad.addColorStop(1, "rgba(37,99,235,0)");
-  ctx.beginPath();
-  ctx.moveTo(xOf(0), yOf(vals[0]));
-  for (let i = 1; i < p.length; i++) ctx.lineTo(xOf(i), yOf(vals[i]));
-  ctx.lineTo(xOf(p.length - 1), h - padB);
-  ctx.lineTo(xOf(0), h - padB);
-  ctx.closePath();
-  ctx.fillStyle = grad; ctx.fill();
-
-  const path = (from, to) => {
-    ctx.beginPath();
-    for (let i = from; i <= to; i++) {
-      const x = xOf(i), y = yOf(vals[i]);
-      if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+function bollinger(vals, period, k) {
+  const n = vals.length;
+  const mid = new Array(n).fill(null), up = new Array(n).fill(null), dn = new Array(n).fill(null);
+  if (period < 2) return { mid, up, dn };
+  let sum = 0, sum2 = 0;
+  for (let i = 0; i < n; i++) {
+    sum += vals[i]; sum2 += vals[i] * vals[i];
+    if (i >= period) { sum -= vals[i - period]; sum2 -= vals[i - period] * vals[i - period]; }
+    if (i >= period - 1) {
+      const m = sum / period;
+      const varr = Math.max(0, sum2 / period - m * m);
+      const sd = Math.sqrt(varr);
+      mid[i] = m; up[i] = m + k * sd; dn[i] = m - k * sd;
     }
-  };
-  let split = p.findIndex(x => x.d > grafico.chiuso_fino_al);
-  if (split <= 0) split = p.length;
-  ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 2;
-  if (split >= p.length) {
-    ctx.strokeStyle = linea; path(0, p.length - 1); ctx.stroke();
-  } else {
-    if (split > 1) { ctx.strokeStyle = linea; path(0, split - 1); ctx.stroke(); }
-    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#d97706";
-    path(split - 1, p.length - 1); ctx.stroke(); ctx.restore();
+  }
+  return { mid, up, dn };
+}
+
+function creaGrafico(cfg) {
+  const el = id => document.getElementById(id);
+  const canvas = el(cfg.canvas), wrap = el(cfg.wrap), tooltip = el(cfg.tooltip);
+  const ctr = { on: el(cfg.bollOn), per: el(cfg.bollPer), k: el(cfg.bollK) };
+  const state = { data: null, hover: -1, geom: null };
+
+  function leggiBoll() {
+    if (!ctr.on.checked) return null;
+    let per = Math.round(ctr.per.valueAsNumber);
+    if (!Number.isFinite(per)) per = 20;
+    per = Math.max(2, Math.min(500, per));
+    let k = ctr.k.valueAsNumber;
+    if (!Number.isFinite(k)) k = 2;
+    k = Math.max(0.1, Math.min(10, k));
+    return { per, k };
   }
 
-  if (hoverIdx >= 0) {
-    const x = xOf(hoverIdx), y = yOf(vals[hoverIdx]);
-    ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)";
+  function valori(d) {
+    const p = d.punti;
+    if (cfg.tipo === "cum") return p.map(x => (x.v / d.base - 1) * 100);
+    return p.map(x => x.r);
+  }
+
+  function disegna() {
+    const d = state.data;
+    if (!d || !d.punti || d.punti.length < 2) return;
+    const cssW = Math.max(280, wrap.clientWidth);
+    const cssH = 250;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    canvas.style.height = cssH + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = cssW, h = cssH;
+    const p = d.punti;
+    const vals = valori(d);
+    const boll = cfg.tipo === "cum" || cfg.tipo === "sett" ? leggiBoll() : null;
+    const bb = boll ? bollinger(vals, boll.per, boll.k) : null;
+
+    let min = Math.min(...vals), max = Math.max(...vals);
+    if (cfg.tipo === "sett") { min = Math.min(min, 0); max = Math.max(max, 0); }
+    if (bb) {
+      for (let i = 0; i < vals.length; i++) {
+        if (bb.up[i] != null) { max = Math.max(max, bb.up[i]); min = Math.min(min, bb.dn[i]); }
+      }
+    }
+    if (max - min < 0.5) { max += 0.5; min -= 0.5; }
+    const margine = (max - min) * 0.08;
+    min -= margine; max += margine;
+    const padL = 48, padR = 10, padT = 14, padB = 26;
+    const xOf = i => padL + (w - padL - padR) * i / (p.length - 1);
+    const yOf = v => padT + (h - padT - padB) * (1 - (v - min) / (max - min));
+    const ys = vals.map(yOf);
+    state.geom = { w, padL, padR, p, vals, ys, bb };
+
+    const isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const gridColor = isDark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.10)";
+    const textColor = isDark ? "#9ca3af" : "#6b7280";
+    const linea = isDark ? "#60a5fa" : "#2563eb";
+    const bollColor = isDark ? "#c4b5fd" : "#7c3aed";
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = "11px system-ui, sans-serif";
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
-    ctx.fillStyle = hoverIdx >= split ? "#d97706" : linea;
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = isDark ? "#171a21" : "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
-  } else {
-    const x = xOf(p.length - 1), y = yOf(vals[p.length - 1]);
-    ctx.fillStyle = split < p.length ? "#d97706" : linea;
-    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+
+    const nTicks = 4;
+    const dec = Math.abs(max - min) < 10 ? 1 : 0;
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (let i = 0; i <= nTicks; i++) {
+      const v = min + (max - min) * i / nTicks;
+      const y = yOf(v);
+      ctx.strokeStyle = gridColor;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillStyle = textColor;
+      ctx.fillText(fmt(v, dec) + "%", padL - 6, y);
+    }
+
+    const nx = Math.min(6, Math.max(2, Math.floor(w / 110)));
+    ctx.textBaseline = "top";
+    for (let j = 0; j < nx; j++) {
+      const i = Math.round((p.length - 1) * j / (nx - 1));
+      const dt = new Date(p[i].d + "T00:00:00");
+      const lab = dt.toLocaleDateString("it-IT", { month: "short", year: "2-digit" });
+      if (j === 0) { ctx.textAlign = "left"; ctx.fillText(lab, padL, h - padB + 6); }
+      else if (j === nx - 1) { ctx.textAlign = "right"; ctx.fillText(lab, w - padR, h - padB + 6); }
+      else if (j === 1) { ctx.textAlign = "left"; ctx.fillText(lab, xOf(i), h - padB + 6); }
+      else if (j === nx - 2) { ctx.textAlign = "right"; ctx.fillText(lab, xOf(i), h - padB + 6); }
+      else { ctx.textAlign = "center"; ctx.fillText(lab, xOf(i), h - padB + 6); }
+    }
+
+    let split = p.findIndex(x => x.d > d.chiuso_fino_al);
+    if (split <= 0) split = p.length;
+
+    if (cfg.tipo === "cum") {
+      const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+      grad.addColorStop(0, isDark ? "rgba(96,165,250,.22)" : "rgba(37,99,235,.16)");
+      grad.addColorStop(1, "rgba(37,99,235,0)");
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), ys[0]);
+      for (let i = 1; i < p.length; i++) ctx.lineTo(xOf(i), ys[i]);
+      ctx.lineTo(xOf(p.length - 1), h - padB);
+      ctx.lineTo(xOf(0), h - padB);
+      ctx.closePath();
+      ctx.fillStyle = grad; ctx.fill();
+
+      const path = (from, to) => {
+        ctx.beginPath();
+        for (let i = from; i <= to; i++) {
+          const x = xOf(i), y = ys[i];
+          if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+      };
+      ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 2;
+      if (split >= p.length) {
+        ctx.strokeStyle = linea; path(0, p.length - 1); ctx.stroke();
+      } else {
+        if (split > 1) { ctx.strokeStyle = linea; path(0, split - 1); ctx.stroke(); }
+        ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#d97706";
+        path(split - 1, p.length - 1); ctx.stroke(); ctx.restore();
+      }
+    } else {
+      // barre: rendimento settimanale
+      const passo = (w - padL - padR) / Math.max(1, p.length - 1);
+      const barW = Math.max(1, passo * 0.72);
+      const y0 = yOf(0);
+      ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.30)";
+      ctx.beginPath(); ctx.moveTo(padL, y0); ctx.lineTo(w - padR, y0); ctx.stroke();
+      const pos = isDark ? "#60a5fa" : "#2563eb";
+      const neg = "#dc2626";
+      for (let i = 0; i < p.length; i++) {
+        const v = vals[i];
+        const x = xOf(i);
+        const y = ys[i];
+        ctx.globalAlpha = i >= split ? 0.5 : 1;
+        ctx.fillStyle = v >= 0 ? pos : neg;
+        const top = Math.min(y, y0), hh = Math.max(1, Math.abs(y - y0));
+        ctx.fillRect(x - barW / 2, top, barW, hh);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (bb) {
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = bollColor;
+      ctx.setLineDash([4, 3]);
+      for (const arr of [bb.up, bb.dn]) {
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < vals.length; i++) {
+          if (arr[i] == null) continue;
+          const x = xOf(i), y = yOf(arr[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.strokeStyle = isDark ? "#9ca3af" : "#6b7280";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < vals.length; i++) {
+        if (bb.mid[i] == null) continue;
+        const x = xOf(i), y = yOf(bb.mid[i]);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    if (state.hover >= 0 && state.hover < p.length) {
+      const hi = state.hover;
+      const x = xOf(hi), y = ys[hi];
+      ctx.strokeStyle = isDark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
+      if (cfg.tipo === "cum") {
+        ctx.fillStyle = hi >= split ? "#d97706" : linea;
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = isDark ? "#171a21" : "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+      } else {
+        ctx.fillStyle = isDark ? "#171a21" : "#fff";
+        ctx.strokeStyle = linea; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    } else if (cfg.tipo === "cum") {
+      const x = xOf(p.length - 1), y = ys[p.length - 1];
+      ctx.fillStyle = split < p.length ? "#d97706" : linea;
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    aggiornaLegenda(d, vals, bb, boll);
   }
-}
 
-function setupGrafico() {
-  const p = grafico.punti;
-  if (!p || p.length < 2) return;
-  document.getElementById("grafico-card").hidden = false;
-  document.getElementById("grafico-titolo").textContent =
-    "Ultimi 12 mesi · " + fmtData(grafico.inizio) + " – " + fmtData(grafico.fine);
-  const var12 = p[p.length - 1].v / grafico.base - 1;
-  const elVar = document.getElementById("grafico-var");
-  elVar.textContent = (var12 >= 0 ? "+" : "") + fmt(100 * var12) + "%";
-  elVar.style.color = var12 >= 0 ? "#16a34a" : "#dc2626";
+  function aggiornaLegenda(d, vals, bb, boll) {
+    const inCorso = d.mese_in_corso || d.fine > d.chiuso_fino_al;
+    let html = cfg.legenda(d, inCorso);
+    if (bb) {
+      html += '<span><span class="legend-line boll"></span>Bollinger ' + boll.per +
+              " · " + fmt(boll.k, 1) + "σ (alta/bassa)</span>" +
+              '<span><span class="legend-line mid"></span>media ' + boll.per + "</span>";
+    }
+    el(cfg.legendaId).innerHTML = html;
+  }
 
-  const inCorso = grafico.mese_in_corso || grafico.fine > grafico.chiuso_fino_al;
-  document.getElementById("grafico-legenda").innerHTML = inCorso
-    ? '<span><span class="legend-line"></span>mesi chiusi</span>' +
-      '<span><span class="legend-line dash"></span>mese in corso (stima)</span>'
-    : '<span><span class="legend-line"></span>andamento</span>';
-  document.getElementById("grafico-nota").textContent =
-    "Base 100 al " + fmtData(grafico.base_al) + " · dal " + fmtData(grafico.inizio) +
-    " al " + fmtData(grafico.fine) + ". I mesi chiusi usano i rendimenti del modello di produzione; " +
-    (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
-             : "i punti giornalieri seguono i prezzi di mercato.");
-  disegnaGrafico();
-}
+  function xOfFor(i) {
+    const g = state.geom;
+    return g.padL + (g.w - g.padL - g.padR) * i / (g.p.length - 1);
+  }
 
-function caricaGrafico() {
-  const canvas = document.getElementById("grafico");
-  const tooltip = document.getElementById("tooltip");
+  function mostraTooltip(i, ev) {
+    const d = state.data, g = state.geom;
+    const p = g.p;
+    const rect = canvas.getBoundingClientRect();
+    tooltip.innerHTML = cfg.tooltip(p[i], g.vals[i], g.bb, i, d);
+    const x = ev ? ev.clientX - rect.left : xOfFor(i);
+    const left = Math.min(Math.max(xOfFor(i), 70), g.w - 70);
+    tooltip.style.left = left + "px";
+    tooltip.style.top = Math.max(40, g.ys[i] - 6) + "px";
+    tooltip.hidden = false;
+  }
+
+  function setup(d) {
+    state.data = d;
+    el(cfg.card).hidden = false;
+    el(cfg.titoloId).textContent = cfg.titolo(d);
+    const varEl = el(cfg.varId);
+    const v = cfg.varianza(d);
+    varEl.textContent = (v >= 0 ? "+" : "") + fmt(v) + "%";
+    varEl.style.color = v >= 0 ? "#16a34a" : "#dc2626";
+    el(cfg.notaId).textContent = cfg.nota(d);
+    disegna();
+  }
+
   canvas.addEventListener("pointermove", e => {
-    if (!chartGeom || !grafico) return;
+    if (!state.geom || !state.data) return;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const g = chartGeom;
+    const g = state.geom;
     const i = Math.max(0, Math.min(g.p.length - 1,
       Math.round((x - g.padL) / (g.w - g.padL - g.padR) * (g.p.length - 1))));
-    if (i !== hoverIdx) { hoverIdx = i; disegnaGrafico(); }
-    const d = new Date(g.p[i].d + "T00:00:00");
-    const v = g.vals[i];
-    tooltip.innerHTML = d.toLocaleDateString("it-IT", { day: "2-digit", month: "short", year: "numeric" }) +
-      "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(g.p[i].v, 1);
-    const left = Math.min(Math.max(xOfForTooltip(i), 55), g.w - 55);
-    tooltip.style.left = left + "px";
-    tooltip.style.top = Math.max(24, g.ys[i] - 6) + "px";
-    tooltip.hidden = false;
+    if (i !== state.hover) { state.hover = i; disegna(); }
+    mostraTooltip(i, e);
   });
   canvas.addEventListener("pointerleave", () => {
-    hoverIdx = -1; tooltip.hidden = true; disegnaGrafico();
+    state.hover = -1; tooltip.hidden = true; disegna();
   });
-  window.addEventListener("resize", () => { if (grafico) disegnaGrafico(); });
-  fetch("grafico.json?t=" + Date.now(), { cache: "no-store" })
+  window.addEventListener("resize", () => { if (state.data) disegna(); });
+  for (const c of [ctr.on, ctr.per, ctr.k]) {
+    c.addEventListener("input", () => { if (state.data) disegna(); });
+  }
+  fetch(cfg.url + "?t=" + Date.now(), { cache: "no-store" })
     .then(r => r.ok ? r.json() : null)
-    .then(g => { if (g) { grafico = g; setupGrafico(); } })
+    .then(d => { if (d) setup(d); })
     .catch(() => {});
 }
 
-function xOfForTooltip(i) {
-  const g = chartGeom;
-  return g.padL + (g.w - g.padL - g.padR) * i / (g.p.length - 1);
-}
+const graficoGiornaliero = creaGrafico({
+  canvas: "grafico", wrap: "chart-wrap", tooltip: "tooltip", card: "grafico-card",
+  titoloId: "grafico-titolo", varId: "grafico-var", legendaId: "grafico-legenda",
+  notaId: "grafico-nota", bollOn: "boll-on-grafico", bollPer: "boll-per-grafico",
+  bollK: "boll-k-grafico", url: "grafico.json", tipo: "cum",
+  titolo: g => "Ultimi 12 mesi · " + fmtData(g.inizio) + " – " + fmtData(g.fine),
+  varianza: g => 100 * (g.punti[g.punti.length - 1].v / g.base - 1),
+  legenda: (g, inCorso) => inCorso
+    ? '<span><span class="legend-line"></span>mesi chiusi</span>' +
+      '<span><span class="legend-line dash"></span>mese in corso (stima)</span>'
+    : '<span><span class="legend-line"></span>andamento</span>',
+  nota: g => {
+    const inCorso = g.mese_in_corso || g.fine > g.chiuso_fino_al;
+    return "Base 100 al " + fmtData(g.base_al) + " · dal " + fmtData(g.inizio) +
+      " al " + fmtData(g.fine) + ". I mesi chiusi usano i rendimenti del modello di produzione; " +
+      (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
+               : "i punti giornalieri seguono i prezzi di mercato.");
+  },
+  tooltip: (p, v, bb, i) => {
+    const dt = new Date(p.d + "T00:00:00");
+    let s = dt.toLocaleDateString("it-IT", { day: "2-digit", month: "short", year: "numeric" }) +
+      "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(p.v, 1);
+    if (bb && bb.up[i] != null) {
+      s += "<br>Bollinger: " + fmt(bb.dn[i]) + "% / " + fmt(bb.up[i]) + "%";
+    }
+    return s;
+  },
+});
+
+const graficoSettimanale = creaGrafico({
+  canvas: "sett", wrap: "sett-wrap", tooltip: "sett-tooltip", card: "sett-card",
+  titoloId: "sett-titolo", varId: "sett-var", legendaId: "sett-legenda",
+  notaId: "sett-nota", bollOn: "boll-on-sett", bollPer: "boll-per-sett",
+  bollK: "boll-k-sett", url: "settimanale.json", tipo: "sett",
+  titolo: g => "Ultimi 60 mesi · " + fmtData(g.inizio) + " – " + fmtData(g.fine),
+  varianza: g => g.punti[g.punti.length - 1].v - 100,
+  legenda: (g, inCorso) => '<span><span class="legend-bar"></span>settimana positiva</span>' +
+    '<span><span class="legend-bar neg"></span>settimana negativa</span>' +
+    (inCorso ? '<span><span class="legend-bar est"></span>mese in corso (stima, più chiaro)</span>' : ""),
+  nota: g => {
+    const inCorso = g.mese_in_corso || g.fine > g.chiuso_fino_al;
+    return "Rendimento di ogni settimana (chiusura di fine settimana), ultimi 60 mesi: dal " +
+      fmtData(g.inizio) + " al " + fmtData(g.fine) + ". Base 100 al " + fmtData(g.base_al) +
+      ". I mesi chiusi usano i rendimenti del modello di produzione; " +
+      (inCorso ? "le ultime settimane sono stimate con i pesi del target." : "seguono i prezzi di mercato.");
+  },
+  tooltip: (p, v, bb, i) => {
+    const dt = new Date(p.d + "T00:00:00");
+    let s = "Settimana al " + dt.toLocaleDateString("it-IT",
+      { day: "2-digit", month: "short", year: "numeric" }) +
+      "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(p.v, 1);
+    if (bb && bb.up[i] != null) {
+      s += "<br>Bollinger: " + fmt(bb.dn[i]) + "% / " + fmt(bb.up[i]) + "%";
+    }
+    return s;
+  },
+});
 
 document.getElementById("importo").addEventListener("input", aggiornaImporto);
 
@@ -327,7 +534,6 @@ async function carica() {
       "Segnali calcolati sull'ultimo mese chiuso e validi per il mese successivo.";
 
     for (const id of ["riepilogo", "tabella", "note"]) document.getElementById(id).hidden = false;
-    caricaGrafico();
   } catch (e) {
     const box = document.getElementById("errore");
     box.textContent = "Errore nel caricamento: " + e.message;
