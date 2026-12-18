@@ -8,8 +8,11 @@ docs/risultati.json con il target del mese successivo.
 
 Uso:
   python aggiorna.py              # aggiorna i dati e calcola il target
-  python aggiorna.py --forza      # ricalcola anche se il mese chiuso e' gia' fatto
+  python aggiorna.py --forza      # ricalcola tutto (grafici compresi) anche se gia' fatto
   python aggiorna.py --solo-calcolo  # non scarica nulla, usa i dati presenti
+
+Se il mese chiuso e' gia' fatto, non riscarica i dati mensili: ricalcola solo il
+target e i grafici con i prezzi giornalieri piu' recenti (mese in corso).
 
 Il mese chiuso e' l'ultimo mese di calendario concluso (il 1 gennaio -> dicembre).
 """
@@ -541,6 +544,7 @@ def main():
     args = ap.parse_args()
 
     L = ultimo_mese_chiuso()
+    gia_fatto = False
     if RISULTATI.exists() and not args.forza:
         try:
             vecchio = json.loads(RISULTATI.read_text(encoding="utf-8"))
@@ -548,12 +552,13 @@ def main():
                     and SETTIMANALE.exists()):
                 g_vecchio = json.loads(GRAFICO.read_text(encoding="utf-8"))
                 if g_vecchio.get("fine", "") >= L.strftime("%Y-%m-%d"):
-                    print(f"gia' aggiornato al {L:%Y-%m-%d}: target {vecchio.get('target_per')}")
-                    return
+                    print(f"mese chiuso {L:%Y-%m-%d} gia' aggiornato: ricalcolo solo i grafici "
+                          f"con i prezzi piu' recenti")
+                    gia_fatto = True
         except Exception:
             pass
 
-    if not args.solo_calcolo:
+    if not args.solo_calcolo and not gia_fatto:
         aggiorna_dati(L)
 
     res, grafici = calcola_target(L)

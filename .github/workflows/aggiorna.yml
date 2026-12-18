@@ -2,8 +2,9 @@ name: Aggiorna target mensile
 
 on:
   schedule:
-    # giorni 1-5 di ogni mese alle 06:00 UTC; se il mese e' gia' fatto lo script esce
-    - cron: "0 6 1-5 * *"
+    # ogni giorno alle 06:00 UTC: aggiorna i dati del mese chiuso e ricalcola i grafici
+    # con i prezzi piu' recenti; se non c'e' nulla di nuovo il commit viene saltato
+    - cron: "0 6 * * *"
   workflow_dispatch:
 
 permissions:
