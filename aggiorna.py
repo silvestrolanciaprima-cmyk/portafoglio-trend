@@ -248,8 +248,14 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     mancanti = [t for t in tickers if t not in dl.columns]
     if mancanti:
         raise RuntimeError("dati giornalieri mancanti: " + ", ".join(mancanti))
-    ultima = min(dl[t].dropna().index.max() for t in tickers)
-    fine = min(oggi - pd.Timedelta(days=1), ultima)
+    date_ultime = {t: dl[t].dropna().index.max() for t in tickers}
+    vuoti = [t for t, d in date_ultime.items() if pd.isna(d)]
+    if vuoti:
+        raise RuntimeError("dati giornalieri vuoti: " + ", ".join(vuoti))
+    fine = min(oggi - pd.Timedelta(days=1), max(date_ultime.values()))
+    for t, d in sorted(date_ultime.items(), key=lambda x: x[1]):
+        if d < fine:
+            print(f"  {t}: ultimo dato {d:%Y-%m-%d}, ripeto il prezzo fino al {fine:%Y-%m-%d}")
     dl = dl[dl.index <= fine].ffill().bfill()
     if len(dl) < 5:
         raise RuntimeError("storico giornaliero troppo corto")
