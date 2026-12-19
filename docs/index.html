@@ -40,6 +40,16 @@
   .riga-importo input { font: inherit; font-size: 1rem; padding: 6px 10px; border: 1px solid #0003;
                         border-radius: 8px; width: 160px; background: #fff; color: inherit; }
   .riga-importo input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .campo { display: flex; flex-direction: column; gap: 3px; }
+  .campo input { width: 150px; }
+  .piano-wrap { overflow-x: auto; }
+  table.piano { font-size: .82rem; min-width: 680px; }
+  table.piano th, table.piano td { padding: 6px 6px; }
+  table.piano td:nth-child(4) { white-space: nowrap; }
+  table.piano td.isin, table.piano td.tick { font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+                                             font-size: .76rem; white-space: nowrap; }
+  table.piano td.num { white-space: nowrap; }
+  table.piano td.tipo { white-space: nowrap; font-size: .76rem; color: #6b7280; }
   .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
                 flex-wrap: wrap; margin-bottom: 6px; }
   .riga-boll { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px;
@@ -89,14 +99,37 @@
 
   <div class="card" id="tabella" hidden>
     <div class="riga-importo">
-      <label for="importo">Importo del portafoglio (€)</label>
-      <input id="importo" type="number" inputmode="decimal" min="0" step="1000" value="100000"
-             aria-label="Importo del portafoglio in euro">
+      <div class="campo"><label for="totale">Totale disponibile (€)</label>
+        <input id="totale" type="number" inputmode="decimal" min="0" step="1000" value="130567"></div>
+      <div class="campo"><label for="prestito">Prestito Lombard (€)</label>
+        <input id="prestito" type="number" inputmode="decimal" min="0" step="1000" value="30000"></div>
+      <div class="campo"><label for="garanzia">Garanzia Lombard (€)</label>
+        <input id="garanzia" type="number" inputmode="decimal" min="0" step="1000" value="60000"></div>
     </div>
+    <div class="note" id="nav-nota" style="margin-bottom:8px"></div>
     <table>
-      <thead><tr><th>Voce</th><th>% NAV</th><th id="intestazione-valore">Valore su 100.000 €</th></tr></thead>
+      <thead><tr><th>Voce</th><th>% NAV</th><th id="intestazione-valore">Valore su NAV</th></tr></thead>
       <tbody id="corpo"></tbody>
     </table>
+  </div>
+
+  <div class="card" id="piano" hidden>
+    <div class="chart-head">
+      <div>
+        <div class="k">Piano operativo</div>
+        <div class="v" id="piano-titolo">Cosa comprare</div>
+      </div>
+      <div class="big" id="piano-leva"></div>
+    </div>
+    <div class="note" id="piano-riepilogo" style="margin-bottom:8px"></div>
+    <div class="err" id="piano-avvisi" hidden style="margin-bottom:8px"></div>
+    <div class="piano-wrap">
+      <table class="piano">
+        <thead><tr><th>Voce</th><th>Importo (€)</th><th>Esposizione (€)</th><th>Strumento</th><th>ISIN</th><th>Ticker</th><th>Tipo</th></tr></thead>
+        <tbody id="piano-corpo"></tbody>
+      </table>
+    </div>
+    <div class="note" id="piano-nota" style="margin-top:8px"></div>
   </div>
 
   <div class="card" id="grafico-card" hidden>
@@ -153,14 +186,184 @@ const eur = v => Number(v).toLocaleString("it-IT", { maximumFractionDigits: 0 })
 const fmtData = s => new Date(s + "T00:00:00").toLocaleDateString("it-IT",
   { day: "2-digit", month: "short", year: "numeric" });
 
+const STRUMENTI = {
+  csspx: { nome: "iShares Core S&P 500", isin: "IE00B5BMR087", ticker: "CSSPX (Milano) · SXR8 (Xetra)" },
+  xs2l:  { nome: "Xtrackers S&P 500 2x", isin: "LU0411078552", ticker: "XS2L (Milano)" },
+  lwld:  { nome: "Amundi MSCI World 2x", isin: "FR0014010HV4", ticker: "LWLD (Parigi/Xetra)" },
+  lqq:   { nome: "Amundi Nasdaq-100 2x", isin: "FR0010342592", ticker: "LQQ (Milano)" },
+  swda:  { nome: "iShares Core MSCI World", isin: "IE00B4L5Y983", ticker: "SWDA (Milano) · IWDA (Amsterdam)" },
+  csndx: { nome: "iShares Nasdaq 100", isin: "IE00B53SZB19", ticker: "CSNDX (Milano) · SXRV (Xetra)" },
+  lbul:  { nome: "WisdomTree Gold 2x", isin: "JE00B2NFTL95", ticker: "LBUL (Milano)" },
+  lsil:  { nome: "WisdomTree Silver 2x", isin: "JE00B2NFTS64", ticker: "LSIL (Milano)" },
+  brk2:  { nome: "Leverage Shares BRK/B 2x", isin: "XS2399369110", ticker: "2BRE (Xetra) · 2BRK (Amsterdam)" },
+  ntsg:  { nome: "WisdomTree NTSG", isin: "IE00077IIPQ8", ticker: "NTSG (Milano)" },
+  ntsx:  { nome: "WisdomTree NTSX", isin: "IE000KF370H3", ticker: "NTSX (Milano) · WTEF (Xetra)" },
+  bitc:  { nome: "CoinShares Bitcoin", isin: "GB00BLD4ZL17", ticker: "BITC (Milano)" },
+  ceth:  { nome: "CoinShares Ethereum", isin: "GB00BLD4ZM24", ticker: "CETH (Xetra/Parigi/Amsterdam)" },
+  em710: { nome: "Amundi Euro Gov Bond 7-10Y", isin: "LU1287023185", ticker: "EM710 (Milano)" },
+  xlps:  { nome: "Invesco Staples", isin: "IE00B435BG20", ticker: "XLPS" },
+  xlvs:  { nome: "Invesco Health Care", isin: "IE00B3WMTH43", ticker: "XLVS" },
+  xles:  { nome: "Invesco Energy", isin: "IE00B435CG94", ticker: "XLES" },
+  xlus:  { nome: "Invesco Utilities", isin: "IE00B3VPKB53", ticker: "XLUS" },
+};
+
+let ultimoDati = null;
+
+function leggiNumero(id, def) {
+  const v = document.getElementById(id).valueAsNumber;
+  return Number.isFinite(v) && v >= 0 ? v : def;
+}
+
+function salvaInput() {
+  try {
+    localStorage.setItem("pt_totale", document.getElementById("totale").value);
+    localStorage.setItem("pt_prestito", document.getElementById("prestito").value);
+    localStorage.setItem("pt_garanzia", document.getElementById("garanzia").value);
+  } catch (e) {}
+}
+
+function caricaInput() {
+  try {
+    for (const [id, chiave] of [["totale", "pt_totale"], ["prestito", "pt_prestito"], ["garanzia", "pt_garanzia"]]) {
+      const s = localStorage.getItem(chiave);
+      if (s !== null && Number.isFinite(Number(s))) document.getElementById(id).value = s;
+    }
+  } catch (e) {}
+}
+
 function aggiornaImporto() {
-  const inp = document.getElementById("importo");
-  let importo = inp.valueAsNumber;
-  if (!Number.isFinite(importo) || importo < 0) importo = 0;
-  document.getElementById("intestazione-valore").textContent = "Valore su " + eur(importo) + " €";
+  const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0);
+  const nav = Math.max(0, A - L);
+  document.getElementById("nav-nota").textContent =
+    "NAV = totale disponibile − prestito = " + eur(nav) + " €";
+  document.getElementById("intestazione-valore").textContent = "Valore su NAV " + eur(nav) + " €";
   for (const tr of document.getElementById("corpo").children) {
-    tr.children[2].textContent = eur(importo * Number(tr.dataset.peso) / 100);
+    tr.children[2].textContent = eur(nav * Number(tr.dataset.peso) / 100);
   }
+  if (ultimoDati) aggiornaPiano(ultimoDati);
+}
+
+function calcolaPiano(d) {
+  const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0), G = leggiNumero("garanzia", 0);
+  const nav = Math.max(0, A - L);
+  const w = {};
+  for (const p of d.posizioni) w[p.voce] = p.peso_pct;
+  const T = k => nav * (w[k] || 0) / 100;
+  const tValue = T("azioni - value"), tGrowth = T("azioni - growth");
+  const tStaples = T("azioni - staples"), tHealth = T("azioni - healthcare");
+  const tEnergy = T("azioni - energy"), tUtil = T("azioni - utilities");
+  const tBrk = T("azioni - BRK-B"), tGold = T("metallo - oro"), tSilver = T("metallo - argento");
+  const tBond = T("bond EM710"), tBtc = T("bitcoin - BTC"), tEth = T("bitcoin - ETH");
+  const tStyle = tValue + tGrowth;
+  const tSp = tStyle / 2, tMw = tValue / 2, tNq = tGrowth / 2;
+
+  // Core efficiente: NTSG copre MSCI World (value), NTSX copre S&P 500 (growth).
+  // Ogni euro di core dà 0,60 € di bond: il totale non supera il bond target.
+  const coreBudget = tBond / 0.6;
+  let ntsg = 0, ntsx = 0;
+  if (tValue > 0) ntsg = Math.min(coreBudget, tMw / 0.9);
+  if (tGrowth > 0) ntsx = Math.min(coreBudget - ntsg, tSp / 0.9);
+  const bond1x = Math.max(0, tBond - 0.6 * (ntsg + ntsx));
+
+  // Garanzia: almeno G in attività a leva 1 (settori, core, bond 1x, azioni 1x, cassa).
+  const oneXBase = tStaples + tHealth + tEnergy + tUtil + ntsg + ntsx + bond1x;
+  let extra = Math.max(0, G - oneXBase);
+  const sp1x = Math.min(tSp - 0.9 * ntsx, extra); extra -= sp1x;
+  const mw1x = Math.min(tMw - 0.9 * ntsg, extra); extra -= mw1x;
+  const nq1x = Math.min(tNq, extra); extra -= nq1x;
+
+  const sp2x = Math.max(0, (tSp - 0.9 * ntsx - sp1x) / 2);
+  const mw2x = Math.max(0, (tMw - 0.9 * ntsg - mw1x) / 2);
+  const nq2x = Math.max(0, (tNq - nq1x) / 2);
+  const gold2x = tGold / 2, silver2x = tSilver / 2, brk2x = tBrk / 2;
+
+  const used = oneXBase + sp1x + mw1x + nq1x + sp2x + mw2x + nq2x + gold2x + silver2x + brk2x + tBtc + tEth;
+  const cash = A - used;
+  const oneXTotal = oneXBase + sp1x + mw1x + nq1x + Math.max(0, cash);
+  const gross = tStyle + tStaples + tHealth + tEnergy + tUtil + tBrk + tGold + tSilver + tBond + tBtc + tEth;
+
+  return { A, L, G, nav, tValue, tGrowth, tStaples, tHealth, tEnergy, tUtil, tBrk, tGold, tSilver,
+    tBond, tBtc, tEth, tStyle, tSp, tMw, tNq, ntsg, ntsx, bond1x, sp1x, mw1x, nq1x,
+    sp2x, mw2x, nq2x, gold2x, silver2x, brk2x, used, cash, oneXTotal, gross };
+}
+
+function aggiornaPiano(d) {
+  const p = calcolaPiano(d);
+  const righe = [];
+  const add = (voce, str, importo, esposizione, tipo) => {
+    if (importo > 0.5) righe.push({ voce, str, importo, esposizione, tipo });
+  };
+  add("Settori - staples", STRUMENTI.xlps, p.tStaples, p.tStaples, "garanzia 1x");
+  add("Settori - healthcare", STRUMENTI.xlvs, p.tHealth, p.tHealth, "garanzia 1x");
+  add("Settori - energy", STRUMENTI.xles, p.tEnergy, p.tEnergy, "garanzia 1x");
+  add("Settori - utilities", STRUMENTI.xlus, p.tUtil, p.tUtil, "garanzia 1x");
+  add("Core value (NTSG)", STRUMENTI.ntsg, p.ntsg, 1.5 * p.ntsg, "garanzia 1x");
+  add("Core growth (NTSX)", STRUMENTI.ntsx, p.ntsx, 1.5 * p.ntsx, "garanzia 1x");
+  add("S&P 500 1x", STRUMENTI.csspx, p.sp1x, p.sp1x, "garanzia 1x");
+  add("MSCI World 1x", STRUMENTI.swda, p.mw1x, p.mw1x, "garanzia 1x");
+  add("Nasdaq 100 1x", STRUMENTI.csndx, p.nq1x, p.nq1x, "garanzia 1x");
+  add("Bond 1x", STRUMENTI.em710, p.bond1x, p.bond1x, "1x");
+  add("S&P 500 2x", STRUMENTI.xs2l, p.sp2x, 2 * p.sp2x, "2x");
+  add("MSCI World 2x", STRUMENTI.lwld, p.mw2x, 2 * p.mw2x, "2x");
+  add("Nasdaq 100 2x", STRUMENTI.lqq, p.nq2x, 2 * p.nq2x, "2x");
+  add("Oro 2x", STRUMENTI.lbul, p.gold2x, 2 * p.gold2x, "2x");
+  add("Argento 2x", STRUMENTI.lsil, p.silver2x, 2 * p.silver2x, "2x");
+  add("BRK-B 2x", STRUMENTI.brk2, p.brk2x, 2 * p.brk2x, "2x");
+  add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x");
+  add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
+  if (p.cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: p.cash, esposizione: 0, tipo: "cassa" });
+
+  const corpo = document.getElementById("piano-corpo");
+  corpo.innerHTML = "";
+  for (const r of righe) {
+    const tr = document.createElement("tr");
+    const td = (txt, cls) => {
+      const c = document.createElement("td");
+      if (cls) c.className = cls;
+      c.textContent = txt;
+      return c;
+    };
+    tr.appendChild(td(r.voce));
+    tr.appendChild(td(eur(r.importo), "num"));
+    tr.appendChild(td(eur(r.esposizione), "num"));
+    tr.appendChild(td(r.str ? r.str.nome : "—"));
+    tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
+    tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
+    tr.appendChild(td(r.tipo, "tipo"));
+    corpo.appendChild(tr);
+  }
+  const tot = document.createElement("tr");
+  tot.className = "total";
+  tot.innerHTML = "<td>Totale investito</td><td></td><td></td><td></td><td></td><td></td><td></td>";
+  tot.children[1].textContent = eur(p.used);
+  tot.children[2].textContent = eur(p.gross);
+  corpo.appendChild(tot);
+
+  const leva = p.nav > 0 ? p.gross / p.nav : 0;
+  document.getElementById("piano-leva").textContent = fmt(leva) + "× NAV";
+  document.getElementById("piano-riepilogo").textContent =
+    "NAV " + eur(p.nav) + " € · esposizione lorda " + eur(p.gross) + " € · " +
+    "attività a leva 1 (garanzia) " + eur(p.oneXTotal) + " € su " + eur(p.G) + " € · " +
+    "cassa " + eur(p.cash) + " €";
+
+  const avvisi = [];
+  if (p.nav <= 0) avvisi.push("Il prestito è maggiore o uguale al totale disponibile.");
+  if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
+  if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: aumenta il prestito o riduci la garanzia.");
+  if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
+  const box = document.getElementById("piano-avvisi");
+  box.textContent = avvisi.join(" ");
+  box.hidden = avvisi.length === 0;
+
+  const stile = p.tValue > 0 && p.tGrowth > 0 ? "value + growth" : (p.tGrowth > 0 ? "growth" : "value");
+  document.getElementById("piano-titolo").textContent = "Cosa comprare · regime " + stile;
+  document.getElementById("piano-nota").innerHTML =
+    "Regole: in regime value la quota azionaria è 50% S&P 500 + 50% MSCI World; in regime growth " +
+    "50% S&P 500 + 50% Nasdaq 100. NTSG (value) o NTSX (growth) coprono la quota azionaria e i bond " +
+    "(0,60 € di bond per 1 € investito), senza superare il bond target. La garanzia Lombard è tenuta in " +
+    "attività a leva 1 (settori, core, azioni 1x, bond 1x, cassa); il resto va a leva 2 o in crypto a leva 1. " +
+    "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
+  document.getElementById("piano").hidden = false;
 }
 
 function bollinger(vals, period, k) {
@@ -474,7 +677,10 @@ const graficoSettimanale = creaGrafico({
   },
 });
 
-document.getElementById("importo").addEventListener("input", aggiornaImporto);
+caricaInput();
+for (const id of ["totale", "prestito", "garanzia"]) {
+  document.getElementById(id).addEventListener("input", () => { salvaInput(); aggiornaImporto(); });
+}
 
 async function carica() {
   try {
@@ -503,6 +709,7 @@ async function carica() {
       tr.children[1].textContent = fmt(p.peso_pct) + "%";
       corpo.appendChild(tr);
     }
+    ultimoDati = d;
     aggiornaImporto();
 
     const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
