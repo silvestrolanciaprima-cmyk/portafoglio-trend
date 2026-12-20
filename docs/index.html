@@ -158,7 +158,7 @@
     <div class="chart-head">
       <div>
         <div class="k">Valore del portafoglio (base 100)</div>
-        <div class="v" id="sett-titolo">Settimana per settimana, ultimi 60 mesi</div>
+        <div class="v" id="sett-titolo">Settimana per settimana, ultimi 10 anni</div>
       </div>
       <div class="big" id="sett-var"></div>
     </div>
@@ -705,7 +705,7 @@ const graficoSettimanale = creaGrafico({
   nota: g => {
     const inCorso = g.mese_in_corso || g.fine > g.chiuso_fino_al;
     return "Valore del portafoglio (base 100 al " + fmtData(g.base_al) + ") a fine settimana, " +
-      "ultimi 60 mesi: dal " + fmtData(g.inizio) + " al " + fmtData(g.fine) +
+      "ultimi 10 anni: dal " + fmtData(g.inizio) + " al " + fmtData(g.fine) +
       ". I mesi chiusi usano i rendimenti del modello di produzione; " +
       (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
                : "i punti seguono i prezzi di mercato.");

@@ -232,10 +232,13 @@ def aggiorna_dati(L: pd.Timestamp):
     aggiorna_reale(L)
 
 
+MESI_SETTIMANALE = 120  # 10 anni
+
+
 def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     """Grafici del portafoglio: serie giornaliera degli ultimi 12 mesi di calendario e
-    valore del portafoglio settimana per settimana (base 100) negli ultimi 60 mesi di
-    calendario. I mesi chiusi sono ancorati ai rendimenti mensili di produzione, il mese in
+    valore del portafoglio settimana per settimana (base 100) negli ultimi 120 mesi di
+    calendario (10 anni). I mesi chiusi sono ancorati ai rendimenti mensili di produzione, il mese in
     corso e' una stima con i pesi del target."""
     import portafoglio_trend as pt
 
@@ -243,7 +246,7 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     oggi = pd.Timestamp.today().normalize()
     tickers = sorted({tk for tk, _ in MAP_GIORNALIERO.values() if "+" not in tk}
                      | {"SPY", "IWD", "EURUSD=X"})
-    inizio_scarico = (oggi - pd.DateOffset(months=62)).strftime("%Y-%m-%d")
+    inizio_scarico = (oggi - pd.DateOffset(months=MESI_SETTIMANALE + 2)).strftime("%Y-%m-%d")
     dl = scarica_yf(tickers, inizio_scarico, oggi + pd.Timedelta(days=1))
     mancanti = [t for t in tickers if t not in dl.columns]
     if mancanti:
@@ -273,7 +276,7 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         Rd[voce] = (1 + base) * fxr_d - 1 if valuta == "usd" else base
 
     mese_fine = fine.to_period("M")
-    mesi = pd.period_range(mese_fine - 59, mese_fine, freq="M")
+    mesi = pd.period_range(mese_fine - (MESI_SETTIMANALE - 1), mese_fine, freq="M")
     inizio = mesi[0].start_time.normalize()
     prima = dl.index[dl.index < inizio]
     base_date = pd.Timestamp(prima.max()).normalize() if len(prima) else inizio
@@ -384,7 +387,7 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "punti": punti12,
     }
 
-    # valore settimanale: ultimi 60 mesi di calendario, base 100, chiusura di fine settimana
+    # valore settimanale: ultimi 120 mesi (10 anni) di calendario, base 100, chiusura di fine settimana
     sett = {}
     for d, v in punti_tutti:
         if d >= inizio:
@@ -584,7 +587,7 @@ def main():
     if grafico is not None:
         print(f"grafico giornaliero: {len(grafico['punti'])} punti, "
               f"{grafico['inizio']} -> {grafico['fine']} (base 100 al {grafico['base_al']})")
-        print(f"settimanale 60 mesi: {len(settimanale['punti'])} punti, "
+        print(f"settimanale {MESI_SETTIMANALE} mesi: {len(settimanale['punti'])} punti, "
               f"{settimanale['inizio']} -> {settimanale['fine']}")
     print(f"\nscritti {RISULTATI.relative_to(ROOT)}" + (", grafico.json, settimanale.json" if grafico is not None else ""))
 
