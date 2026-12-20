@@ -40,6 +40,8 @@
   .riga-importo input { font: inherit; font-size: 1rem; padding: 6px 10px; border: 1px solid #0003;
                         border-radius: 8px; width: 160px; background: #fff; color: inherit; }
   .riga-importo input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .riga-importo select { font: inherit; font-size: .95rem; padding: 6px 10px; border: 1px solid #0003;
+                         border-radius: 8px; background: #fff; color: inherit; }
   .campo { display: flex; flex-direction: column; gap: 3px; }
   .campo input { width: 150px; }
   .piano-wrap { overflow-x: auto; }
@@ -132,6 +134,29 @@
     <div class="note" id="piano-nota" style="margin-top:8px"></div>
   </div>
 
+  <div class="card" id="storico-card" hidden>
+    <div class="chart-head">
+      <div>
+        <div class="k">Portafogli dei mesi passati</div>
+        <div class="v" id="storico-titolo">Cosa comprare</div>
+      </div>
+      <div class="big" id="storico-leva"></div>
+    </div>
+    <div class="riga-importo">
+      <div class="campo"><label for="mese-storico">Mese</label>
+        <select id="mese-storico"></select></div>
+    </div>
+    <div class="note" id="storico-riepilogo" style="margin-bottom:8px"></div>
+    <div class="err" id="storico-avvisi" hidden style="margin-bottom:8px"></div>
+    <div class="piano-wrap">
+      <table class="piano">
+        <thead><tr><th>Voce</th><th>Importo (€)</th><th>Esposizione (€)</th><th>Strumento</th><th>ISIN</th><th>Ticker</th><th>Tipo</th></tr></thead>
+        <tbody id="storico-corpo"></tbody>
+      </table>
+    </div>
+    <div class="note" id="storico-nota" style="margin-top:8px"></div>
+  </div>
+
   <div class="card" id="grafico-card" hidden>
     <div class="chart-head">
       <div>
@@ -214,6 +239,10 @@ const STRUMENTI = {
 };
 
 let ultimoDati = null;
+let storicoMesi = [];
+const IDS_STORICO = { card: "storico-card", corpo: "storico-corpo", leva: "storico-leva",
+  riepilogo: "storico-riepilogo", avvisi: "storico-avvisi", titolo: "storico-titolo",
+  nota: "storico-nota" };
 
 function leggiNumero(id, def) {
   const v = document.getElementById(id).valueAsNumber;
@@ -247,6 +276,7 @@ function aggiornaImporto() {
     tr.children[2].textContent = eur(nav * Number(tr.dataset.peso) / 100);
   }
   if (ultimoDati) aggiornaPiano(ultimoDati);
+  if (storicoMesi.length) mostraMeseStorico();
 }
 
 function calcolaPiano(d) {
@@ -328,7 +358,8 @@ function calcolaPiano(d) {
     sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross };
 }
 
-function aggiornaPiano(d) {
+function aggiornaPiano(d, ids = {}) {
+  const id = (k, def) => ids[k] || def;
   const p = calcolaPiano(d);
   const righe = [];
   const add = (voce, str, importo, esposizione, tipo) => {
@@ -358,7 +389,7 @@ function aggiornaPiano(d) {
   add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
   if (p.cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: p.cash, esposizione: 0, tipo: "cassa" });
 
-  const corpo = document.getElementById("piano-corpo");
+  const corpo = document.getElementById(id("corpo", "piano-corpo"));
   corpo.innerHTML = "";
   for (const r of righe) {
     const tr = document.createElement("tr");
@@ -385,8 +416,8 @@ function aggiornaPiano(d) {
   corpo.appendChild(tot);
 
   const leva = p.nav > 0 ? p.gross / p.nav : 0;
-  document.getElementById("piano-leva").textContent = fmt(leva) + "× NAV";
-  document.getElementById("piano-riepilogo").textContent =
+  document.getElementById(id("leva", "piano-leva")).textContent = fmt(leva) + "× NAV";
+  document.getElementById(id("riepilogo", "piano-riepilogo")).textContent =
     "NAV " + eur(p.nav) + " € · esposizione lorda " + eur(p.gross) + " € · " +
     "attività a leva 1 (garanzia) " + eur(p.oneXTotal) + " € su " + eur(p.G) + " € · " +
     "cassa " + eur(p.cash) + " €";
@@ -397,13 +428,13 @@ function aggiornaPiano(d) {
   if (p.tBond < -0.5) avvisi.push("Bond target sotto zero (" + eur(p.tBond) + " €): il modello è short bond, il piano non lo replica.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutta la leva 3x non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
-  const box = document.getElementById("piano-avvisi");
+  const box = document.getElementById(id("avvisi", "piano-avvisi"));
   box.textContent = avvisi.join(" ");
   box.hidden = avvisi.length === 0;
 
   const stile = p.tValue > 0 && p.tGrowth > 0 ? "value + growth" : (p.tGrowth > 0 ? "growth" : "value");
-  document.getElementById("piano-titolo").textContent = "Cosa comprare · regime " + stile;
-  document.getElementById("piano-nota").innerHTML =
+  document.getElementById(id("titolo", "piano-titolo")).textContent = "Cosa comprare · regime " + stile;
+  document.getElementById(id("nota", "piano-nota")).innerHTML =
     "Regole: in regime value la quota azionaria è 50% S&P 500 + 50% MSCI World; in regime growth " +
     "50% S&P 500 + 50% Nasdaq 100. NTSG (value) o NTSX (growth) coprono la quota azionaria e i bond " +
     "(0,60 € di bond per 1 € investito), senza superare il bond target. La garanzia Lombard è tenuta in " +
@@ -412,8 +443,37 @@ function aggiornaPiano(d) {
     "parti uguali tra questi prodotti. Il piano usa sempre tutti i soldi disponibili: se la 2x avanza, " +
     "il resto va in ETF 1x (stessa esposizione, costo minore) e non resta cassa. " +
     "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
-  document.getElementById("piano").hidden = false;
+  document.getElementById(id("card", "piano")).hidden = false;
 }
+
+function mostraMeseStorico() {
+  const sel = document.getElementById("mese-storico");
+  const m = storicoMesi[Number(sel.value)];
+  if (!m) return;
+  aggiornaPiano(m, IDS_STORICO);
+}
+
+async function caricaStorico() {
+  try {
+    const r = await fetch("storico.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("storico.json non trovato (" + r.status + ")");
+    const tutti = await r.json();
+    storicoMesi = tutti.slice(-12);
+    if (!storicoMesi.length) return;
+    const sel = document.getElementById("mese-storico");
+    sel.innerHTML = "";
+    storicoMesi.forEach((m, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = m.target_per + " (dati al " + m.dati_fino_al + ")";
+      sel.appendChild(o);
+    });
+    sel.value = String(storicoMesi.length - 1);
+    document.getElementById("storico-card").hidden = false;
+    mostraMeseStorico();
+  } catch (e) {}
+}
+document.getElementById("mese-storico").addEventListener("change", mostraMeseStorico);
 
 function bollinger(vals, period, k) {
   const n = vals.length;
@@ -804,6 +864,7 @@ async function carica() {
     }
     ultimoDati = d;
     aggiornaImporto();
+    caricaStorico();
 
     const dif = Object.entries(d.difensive).filter(([, v]) => v > 0.4)
       .map(([k, v]) => k + " " + fmt(v, 1) + "%").join(", ");
@@ -839,7 +900,7 @@ btnAggiorna.addEventListener("click", async () => {
   const testo = btnAggiorna.textContent;
   btnAggiorna.textContent = "Aggiornamento…";
   try {
-    await Promise.all([carica(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
+    await Promise.all([carica(), caricaStorico(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
   } finally {
     btnAggiorna.disabled = false;
     btnAggiorna.textContent = testo;
