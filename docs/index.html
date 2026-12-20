@@ -310,6 +310,10 @@ function calcolaPiano(d) {
     if (importo > 0.5) { merciPos.push({ voce: p.voce, chiave: k, importo }); tMerciPos += importo; }
     else if (importo < -0.5) merciNeg.push({ voce: p.voce, importo });
   }
+  // Gli short (merci negative, bond negativo) liberano capitale e sono scritti come "short".
+  const tMerciNeg = merciNeg.reduce((s, m) => s + m.importo, 0);
+  const tBondNeg = Math.min(0, tBond);
+  const shortProc = -(tMerciNeg + tBondNeg);
 
   // Core efficiente: NTSG copre MSCI World (value), NTSX copre S&P 500 (growth).
   // Ogni euro di core dà 0,60 € di bond: il totale non supera il bond target.
@@ -334,7 +338,7 @@ function calcolaPiano(d) {
   const eBrk = tBrk;
   const eMix = eSp + eNq + tGold + tSilver;  // S&P 500, Nasdaq 100, oro, argento (hanno la 3x)
   const eFixed = eMw + eBrk;                 // solo 2x
-  const budget = A - (oneXBase + sp1x + mw1x + nq1x + tBtc + tEth + tMerciPos);
+  const budget = A - (oneXBase + sp1x + mw1x + nq1x + tBtc + tEth + tMerciPos) + shortProc;
   const cMix = budget - eFixed / 2;
   let mw2 = eMw / 2, brk2 = eBrk / 2;
   let sp2 = 0, sp3 = 0, nq2 = 0, nq3 = 0, gold2 = 0, gold3 = 0, sil2 = 0, sil3 = 0;
@@ -372,16 +376,16 @@ function calcolaPiano(d) {
     sp3 = spEsp / 3; nq3 = nqEsp / 3; gold3 = tGold / 3; sil3 = tSilver / 3;
   }
 
-  const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth + tMerciPos;
+  const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth + tMerciPos + tMerciNeg + tBondNeg;
   const cash = A - used;
   const oneXTotal = oneXBase + sp1x + mw1x + nq1x + Math.max(0, cash);
   const gross = tStyle + tStaples + tHealth + tEnergy + tUtil + tBrk + tGold + tSilver + tBond + tBtc + tEth
-    + tMerciPos - sostituitoSp / 3;
+    + tMerciPos + tMerciNeg - sostituitoSp / 3;
 
   return { A, L, G, nav, tValue, tGrowth, tStaples, tHealth, tEnergy, tUtil, tBrk, tGold, tSilver,
     tBond, tBtc, tEth, tStyle, tSp, tMw, tNq, ntsg, ntsx, bond1x, sp1x, mw1x, nq1x,
     sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross, sostituitoSp,
-    merciPos, merciNeg, tMerciPos };
+    merciPos, merciNeg, tMerciPos, tMerciNeg };
 }
 
 function aggiornaPiano(d, ids = {}) {
@@ -401,6 +405,8 @@ function aggiornaPiano(d, ids = {}) {
   add("MSCI World 1x", STRUMENTI.swda, p.mw1x, p.mw1x, "garanzia 1x");
   add("Nasdaq 100 1x", STRUMENTI.csndx, p.nq1x, p.nq1x, "garanzia 1x");
   add("Bond 1x", STRUMENTI.em710, p.bond1x, p.bond1x, "1x");
+  const SHORT = { nome: "short", isin: "—", ticker: "—" };
+  if (p.tBond < -0.5) righe.push({ voce: "Bond EM710", str: SHORT, importo: p.tBond, esposizione: p.tBond, tipo: "short" });
   add("S&P 500 2x", STRUMENTI.xs2l, p.sp2, 2 * p.sp2, "2x");
   add("S&P 500 3x", STRUMENTI.sp3x, p.sp3, 3 * p.sp3, "3x");
   add("MSCI World 2x", STRUMENTI.lwld, p.mw2, 2 * p.mw2, "2x");
@@ -413,6 +419,9 @@ function aggiornaPiano(d, ids = {}) {
   add("BRK-B 2x", STRUMENTI.brk2, p.brk2, 2 * p.brk2, "2x");
   for (const m of p.merciPos) {
     add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x");
+  }
+  for (const m of p.merciNeg) {
+    righe.push({ voce: "Merci - " + m.voce.slice(8), str: SHORT, importo: m.importo, esposizione: m.importo, tipo: "short" });
   }
   add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x");
   add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
@@ -456,10 +465,8 @@ function aggiornaPiano(d, ids = {}) {
   const avvisi = [];
   if (p.nav <= 0) avvisi.push("Il prestito è maggiore o uguale al totale disponibile.");
   if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
-  if (p.tBond < -0.5) avvisi.push("Bond target sotto zero (" + eur(p.tBond) + " €): il modello è short bond, il piano non lo replica.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutta la leva 3x non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
-  if (p.merciNeg.length) avvisi.push("Merci short non replicate: " + p.merciNeg.map(m => m.voce.slice(8) + " " + eur(m.importo) + " €").join(", ") + ".");
   const box = document.getElementById(id("avvisi", "piano-avvisi"));
   box.textContent = avvisi.join(" ");
   box.hidden = avvisi.length === 0;
@@ -477,7 +484,7 @@ function aggiornaPiano(d, ids = {}) {
     "Se anche tutta la 3x non basta, l'esposizione S&P 500 si copre col Nasdaq 100: " +
     "1 € di esposizione Nasdaq 100 vale 1,5 € di esposizione S&P 500. " +
     "Le merci del trend (cacao, zucchero, caffè, rame, palladio, petrolio) sono comprate con ETC 1x " +
-    "per il peso positivo del modello; i pesi negativi (short) non si replicano. " +
+    "per il peso positivo del modello; i pesi negativi e il bond sotto zero sono indicati come short. " +
     "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
   document.getElementById(id("card", "piano")).hidden = false;
 }
