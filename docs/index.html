@@ -141,6 +141,7 @@
       <div class="big" id="grafico-var"></div>
     </div>
     <div class="riga-boll">
+      <label><input type="checkbox" id="log-on-grafico" checked> Scala log (ordinate)</label>
       <label><input type="checkbox" id="boll-on-grafico"> Bollinger</label>
       <label>Periodo (giorni) <input type="number" id="boll-per-grafico" value="20" min="2" max="365" step="1"></label>
       <label>Sigma <input type="number" id="boll-k-grafico" value="2" min="0.1" max="5" step="0.1"></label>
@@ -162,6 +163,7 @@
       <div class="big" id="sett-var"></div>
     </div>
     <div class="riga-boll">
+      <label><input type="checkbox" id="log-on-sett" checked> Scala log (ordinate)</label>
       <label><input type="checkbox" id="boll-on-sett"> Bollinger</label>
       <label>Periodo (settimane) <input type="number" id="boll-per-sett" value="20" min="2" max="260" step="1"></label>
       <label>Sigma <input type="number" id="boll-k-sett" value="2" min="0.1" max="5" step="0.1"></label>
@@ -384,10 +386,33 @@ function bollinger(vals, period, k) {
   return { mid, up, dn };
 }
 
+function tickLog(lo, hi) {
+  const ratio = hi / lo;
+  if (ratio >= 8) {
+    const out = [];
+    const e0 = Math.floor(Math.log10(lo)), e1 = Math.ceil(Math.log10(hi));
+    for (let e = e0; e <= e1; e++) for (const m of [1, 2, 5]) {
+      const v = m * Math.pow(10, e);
+      if (v >= lo && v <= hi) out.push(v);
+    }
+    if (out.length >= 2) return out;
+  }
+  const raw = (hi - lo) / 4;
+  const e = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / e;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+    out.push(Number(v.toFixed(10)));
+  }
+  return out.length >= 2 ? out : null;
+}
+
 function creaGrafico(cfg) {
   const el = id => document.getElementById(id);
   const canvas = el(cfg.canvas), wrap = el(cfg.wrap), tooltip = el(cfg.tooltip);
   const ctr = { on: el(cfg.bollOn), per: el(cfg.bollPer), k: el(cfg.bollK) };
+  const logOn = cfg.logOn ? el(cfg.logOn) : null;
   const state = { data: null, hover: -1, geom: null };
 
   function leggiBoll() {
@@ -431,11 +456,32 @@ function creaGrafico(cfg) {
       }
     }
     if (max - min < 0.5) { max += 0.5; min -= 0.5; }
-    const margine = (max - min) * 0.08;
-    min -= margine; max += margine;
+    // in scala log si plottano i valori positivi: sul grafico a 12 mesi è il valore base 100
+    const shift = cfg.tipo === "cum" ? 100 : 0;
+    let log = logOn && logOn.checked;
+    let lo = min + shift, hi = max + shift;
+    if (log && !(lo > 0 && hi > lo)) log = false;
+    let tickVals;
+    if (log) {
+      const mLog = 1.08;
+      lo /= mLog; hi *= mLog;
+      const lmin = Math.log(lo), lmax = Math.log(hi);
+      tickVals = tickLog(lo, hi);
+      if (!tickVals) {
+        tickVals = [];
+        for (let i = 0; i <= 4; i++) tickVals.push(lo * Math.pow(hi / lo, i / 4));
+      }
+      tickVals = tickVals.map(v => v - shift);
+      var yOf = v => padT + (h - padT - padB) * (1 - (Math.log(v + shift) - lmin) / (lmax - lmin));
+    } else {
+      const margine = (max - min) * 0.08;
+      min -= margine; max += margine;
+      tickVals = [];
+      for (let i = 0; i <= 4; i++) tickVals.push(min + (max - min) * i / 4);
+      var yOf = v => padT + (h - padT - padB) * (1 - (v - min) / (max - min));
+    }
     const padL = 48, padR = 10, padT = 14, padB = 26;
     const xOf = i => padL + (w - padL - padR) * i / (p.length - 1);
-    const yOf = v => padT + (h - padT - padB) * (1 - (v - min) / (max - min));
     const ys = vals.map(yOf);
     state.geom = { w, padL, padR, p, vals, ys, bb };
 
@@ -448,12 +494,12 @@ function creaGrafico(cfg) {
     ctx.font = "11px system-ui, sans-serif";
     ctx.lineWidth = 1;
 
-    const nTicks = 4;
-    const dec = Math.abs(max - min) < 10 ? 1 : 0;
+    const dec = log ? (Math.abs(tickVals[1] - tickVals[0]) < 1 ? 1 : 0)
+                    : (Math.abs(max - min) < 10 ? 1 : 0);
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    for (let i = 0; i <= nTicks; i++) {
-      const v = min + (max - min) * i / nTicks;
+    for (const v of tickVals) {
       const y = yOf(v);
+      if (y < padT - 1 || y > h - padB + 1) continue;
       ctx.strokeStyle = gridColor;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
       ctx.fillStyle = textColor;
@@ -604,8 +650,8 @@ function creaGrafico(cfg) {
     state.hover = -1; tooltip.hidden = true; disegna();
   });
   window.addEventListener("resize", () => { if (state.data) disegna(); });
-  for (const c of [ctr.on, ctr.per, ctr.k]) {
-    c.addEventListener("input", () => { if (state.data) disegna(); });
+  for (const c of [ctr.on, ctr.per, ctr.k, logOn]) {
+    if (c) c.addEventListener("input", () => { if (state.data) disegna(); });
   }
   function caricaDati() {
     return fetch(cfg.url + "?t=" + Date.now(), { cache: "no-store" })
@@ -620,7 +666,7 @@ const graficoGiornaliero = creaGrafico({
   canvas: "grafico", wrap: "chart-wrap", tooltip: "tooltip", card: "grafico-card",
   titoloId: "grafico-titolo", varId: "grafico-var", legendaId: "grafico-legenda",
   notaId: "grafico-nota", bollOn: "boll-on-grafico", bollPer: "boll-per-grafico",
-  bollK: "boll-k-grafico", url: "grafico.json", tipo: "cum",
+  bollK: "boll-k-grafico", logOn: "log-on-grafico", url: "grafico.json", tipo: "cum",
   titolo: g => "Ultimi 12 mesi · " + fmtData(g.inizio) + " – " + fmtData(g.fine),
   varianza: g => 100 * (g.punti[g.punti.length - 1].v / g.base - 1),
   legenda: (g, inCorso) => inCorso
@@ -649,7 +695,7 @@ const graficoSettimanale = creaGrafico({
   canvas: "sett", wrap: "sett-wrap", tooltip: "sett-tooltip", card: "sett-card",
   titoloId: "sett-titolo", varId: "sett-var", legendaId: "sett-legenda",
   notaId: "sett-nota", bollOn: "boll-on-sett", bollPer: "boll-per-sett",
-  bollK: "boll-k-sett", url: "settimanale.json", tipo: "sett",
+  bollK: "boll-k-sett", logOn: "log-on-sett", url: "settimanale.json", tipo: "sett",
   titolo: g => "Settimana per settimana · " + fmtData(g.base_al) + " – " + fmtData(g.fine),
   varianza: g => g.punti[g.punti.length - 1].v - 100,
   legenda: (g, inCorso) => inCorso
