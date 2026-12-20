@@ -559,6 +559,7 @@ def calcola_target(L: pd.Timestamp):
 
 def calcola_rendimenti(L: pd.Timestamp):
     """Rendimenti mensili degli strumenti del piano per i 12 mesi target (da L+1 mese indietro).
+    Apertura-apertura: dal primo giorno di borsa del mese al primo giorno di borsa del mese dopo.
     L'ultimo mese (in corso) arriva all'ultimo prezzo disponibile. Scrive docs/rendimenti.json."""
     oggi = pd.Timestamp.today().normalize()
     ultimo_mese = L.to_period("M") + 1
@@ -566,15 +567,38 @@ def calcola_rendimenti(L: pd.Timestamp):
     inizio = mesi[0].start_time.normalize() - pd.Timedelta(days=10)
     tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) |
                  set(REND_ETP.values()) | {"EURUSD=X"})
-    cl = scarica_yf(tks, inizio.strftime("%Y-%m-%d"), oggi + pd.Timedelta(days=1))
-    fx = cl["EURUSD=X"].ffill()
-    px = {k: cl[tk].ffill() for k, tk in REND_TICKER.items()}
+    import yfinance as yf
+    raw = yf.download(tks, start=inizio.strftime("%Y-%m-%d"),
+                      end=(oggi + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+                      auto_adjust=True, progress=False, group_by="column")
+    if isinstance(raw.columns, pd.MultiIndex):
+        close_df = raw["Close"].copy()
+        open_df = raw["Open"].copy()
+    else:
+        close_df = raw[["Close"]].copy()
+        open_df = raw[["Open"]].copy()
+    if isinstance(tks, str):
+        close_df.columns = [tks]
+        open_df.columns = [tks]
+    close_df.index = pd.to_datetime(close_df.index).tz_localize(None).normalize()
+    open_df.index = pd.to_datetime(open_df.index).tz_localize(None).normalize()
+
+    fx_close = close_df["EURUSD=X"].ffill()
+    fx_open = open_df["EURUSD=X"].ffill()
+    close_daily = {}
+    open_daily = {}
+    for k, tk in REND_TICKER.items():
+        close_daily[k] = close_df[tk].ffill()
+        open_daily[k] = open_df[tk].ffill()
     for nome, tk in REND_USD.items():
-        px[nome] = cl[tk].ffill() / fx
-    me = pd.DataFrame(px).resample("ME").last()
-    me.index = me.index.to_period("M")
-    rend = me.pct_change() * 100
-    # ETP con leva minore per lo stesso sottostante (serve a riconoscere gli split non aggiustati)
+        close_daily[nome] = close_df[tk].ffill() / fx_close
+        open_daily[nome] = open_df[tk].ffill() / fx_open
+
+    # apertura-apertura: dal primo giorno di borsa del mese al primo del mese dopo
+    mo = pd.DataFrame(open_daily).resample("MS").first()
+    mo.index = mo.index.to_period("M")
+    rend = mo.pct_change() * 100
+
     sorella = {}
     for k, (base, leva) in REND_LEVA.items():
         if k in REND_ETP and (base not in sorella or leva < sorella[base][1]):
@@ -584,30 +608,30 @@ def calcola_rendimenti(L: pd.Timestamp):
         tk = REND_ETP.get(k)
         if not tk:
             continue
-        c = cl[tk].dropna() if tk in cl.columns else pd.Series(dtype=float)
+        c = open_df[tk].dropna() if tk in open_df.columns else pd.Series(dtype=float)
         if len(c) < 5:
             continue
         r_d = c.pct_change()
         sk, sl = sorella[base]
         if sk == k:
             rb_d = None
-        elif REND_ETP[sk] in cl.columns and cl[REND_ETP[sk]].notna().sum() >= 5:
-            sc = cl[REND_ETP[sk]].dropna()
+        elif REND_ETP.get(sk) in (open_df.columns if hasattr(open_df, "columns") else []) and \
+                open_df[REND_ETP[sk]].notna().sum() >= 5:
+            sc = open_df[REND_ETP[sk]].dropna()
             rb_d = sc.pct_change().reindex(c.index).ffill() / sl
         else:
-            rb_d = px[base].pct_change().reindex(c.index).ffill()
+            rb_d = open_daily[base].pct_change().reindex(c.index).ffill()
         if rb_d is not None:
-            # split non aggiustati (es. 3SIL): salto giornaliero molto diverso dalla leva attesa
             atteso = leva * rb_d
             salto = (r_d - atteso).abs() > 0.30
             if salto.any():
                 r_d[salto] = atteso[salto].clip(lower=-1)
         idx = (1 + r_d.fillna(0)).cumprod()
-        m = idx.resample("ME").last()
+        m = idx.resample("MS").first()
         m.index = m.index.to_period("M")
         rr = (m.pct_change() * 100).reindex(rend.index)
         rend[k] = rr.where(rr.notna(), rend[k])
-    ultimo_giorno = max(cl[k].dropna().index.max() for k in cl.columns)
+    ultimo_giorno = max(close_df[k].dropna().index.max() for k in close_df.columns)
     out_mesi = {}
     for p in mesi:
         if p not in rend.index:
