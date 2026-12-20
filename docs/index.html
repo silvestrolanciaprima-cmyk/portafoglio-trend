@@ -11,7 +11,7 @@
          line-height: 1.45; background: #f6f7f9; color: #111; }
   @media (prefers-color-scheme: dark) { body { background: #0f1115; color: #e8eaed; }
     .card { background: #171a21 !important; } th { background: #1f2430 !important; }
-    input, #btn-aggiorna { background: #0f1115 !important; color: #e8eaed !important; } }
+    input, select, #btn-aggiorna { background: #0f1115 !important; color: #e8eaed !important; } }
   main { max-width: 760px; margin: 0 auto; padding: 20px 14px 40px; }
   h1 { font-size: 1.35rem; margin: 0 0 4px; }
   .sub { color: #6b7280; font-size: .9rem; margin-bottom: 16px; }
@@ -50,6 +50,8 @@
                                              font-size: .76rem; white-space: nowrap; }
   table.piano td.num { white-space: nowrap; }
   table.piano td.tipo { white-space: nowrap; font-size: .76rem; color: #6b7280; }
+  table.piano select.lev { font: inherit; font-size: .76rem; padding: 1px 2px; border: 1px solid #0003;
+                           border-radius: 5px; background: #fff; color: inherit; cursor: pointer; }
   .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
                 flex-wrap: wrap; margin-bottom: 6px; }
   .riga-boll { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px;
@@ -198,6 +200,10 @@ const STRUMENTI = {
   lbul:  { nome: "WisdomTree Gold 2x", isin: "JE00B2NFTL95", ticker: "LBUL (Milano)" },
   lsil:  { nome: "WisdomTree Silver 2x", isin: "JE00B2NFTS64", ticker: "LSIL (Milano)" },
   brk2:  { nome: "Leverage Shares BRK/B 2x", isin: "XS2399369110", ticker: "2BRE (Xetra) · 2BRK (Amsterdam)" },
+  sp3x:  { nome: "WisdomTree S&P 500 3x", isin: "IE00B7Y34M31", ticker: "3USL (Milano)" },
+  nq3x:  { nome: "WisdomTree Nasdaq 100 3x", isin: "IE00BLRPRL42", ticker: "QQQ3 (Milano)" },
+  gold3x: { nome: "WisdomTree Gold 3x", isin: "IE00B8HGT870", ticker: "3GOL (Milano)" },
+  silver3x: { nome: "WisdomTree Silver 3x", isin: "XS3306516876", ticker: "3SIL (Milano)" },
   ntsg:  { nome: "WisdomTree NTSG", isin: "IE00077IIPQ8", ticker: "NTSG (Milano)" },
   ntsx:  { nome: "WisdomTree NTSX", isin: "IE000KF370H3", ticker: "NTSX (Milano) · WTEF (Xetra)" },
   bitc:  { nome: "CoinShares Bitcoin", isin: "GB00BLD4ZL17", ticker: "BITC (Milano)" },
@@ -210,6 +216,18 @@ const STRUMENTI = {
 };
 
 let ultimoDati = null;
+const scelteLev = { sp: 2, nq: 2, gold: 2, silver: 2 };
+
+function caricaScelte() {
+  try {
+    const s = JSON.parse(localStorage.getItem("pt_lev") || "{}");
+    for (const k of Object.keys(scelteLev)) scelteLev[k] = s[k] === 3 ? 3 : 2;
+  } catch (e) {}
+}
+
+function salvaScelte() {
+  try { localStorage.setItem("pt_lev", JSON.stringify(scelteLev)); } catch (e) {}
+}
 
 function leggiNumero(id, def) {
   const v = document.getElementById(id).valueAsNumber;
@@ -274,10 +292,14 @@ function calcolaPiano(d) {
   const mw1x = Math.min(tMw - 0.9 * ntsg, extra); extra -= mw1x;
   const nq1x = Math.min(tNq, extra); extra -= nq1x;
 
-  const sp2x = Math.max(0, (tSp - 0.9 * ntsx - sp1x) / 2);
-  const mw2x = Math.max(0, (tMw - 0.9 * ntsg - mw1x) / 2);
-  const nq2x = Math.max(0, (tNq - nq1x) / 2);
-  const gold2x = tGold / 2, silver2x = tSilver / 2, brk2x = tBrk / 2;
+  // Esposizione invariata; per S&P 500, Nasdaq 100, oro e argento si può scegliere leva 2x o 3x.
+  const espSp = Math.max(0, tSp - 0.9 * ntsx - sp1x);
+  const espMw = Math.max(0, tMw - 0.9 * ntsg - mw1x);
+  const espNq = Math.max(0, tNq - nq1x);
+  const levSp = scelteLev.sp === 3 ? 3 : 2, levNq = scelteLev.nq === 3 ? 3 : 2;
+  const levGold = scelteLev.gold === 3 ? 3 : 2, levSilver = scelteLev.silver === 3 ? 3 : 2;
+  const sp2x = espSp / levSp, mw2x = espMw / 2, nq2x = espNq / levNq;
+  const gold2x = tGold / levGold, silver2x = tSilver / levSilver, brk2x = tBrk / 2;
 
   const used = oneXBase + sp1x + mw1x + nq1x + sp2x + mw2x + nq2x + gold2x + silver2x + brk2x + tBtc + tEth;
   const cash = A - used;
@@ -286,6 +308,7 @@ function calcolaPiano(d) {
 
   return { A, L, G, nav, tValue, tGrowth, tStaples, tHealth, tEnergy, tUtil, tBrk, tGold, tSilver,
     tBond, tBtc, tEth, tStyle, tSp, tMw, tNq, ntsg, ntsx, bond1x, sp1x, mw1x, nq1x,
+    espSp, espMw, espNq, levSp, levNq, levGold, levSilver,
     sp2x, mw2x, nq2x, gold2x, silver2x, brk2x, used, cash, oneXTotal, gross };
 }
 
@@ -305,11 +328,15 @@ function aggiornaPiano(d) {
   add("MSCI World 1x", STRUMENTI.swda, p.mw1x, p.mw1x, "garanzia 1x");
   add("Nasdaq 100 1x", STRUMENTI.csndx, p.nq1x, p.nq1x, "garanzia 1x");
   add("Bond 1x", STRUMENTI.em710, p.bond1x, p.bond1x, "1x");
-  add("S&P 500 2x", STRUMENTI.xs2l, p.sp2x, 2 * p.sp2x, "2x");
+  const addLev = (n2, n3, s2, s3, importo, esposizione, lev, chiave) => {
+    if (importo > 0.5) righe.push({ voce: lev === 3 ? n3 : n2, str: lev === 3 ? s3 : s2,
+      importo, esposizione, tipo: lev + "x", chiave, lev });
+  };
+  addLev("S&P 500 2x", "S&P 500 3x", STRUMENTI.xs2l, STRUMENTI.sp3x, p.sp2x, p.espSp, p.levSp, "sp");
   add("MSCI World 2x", STRUMENTI.lwld, p.mw2x, 2 * p.mw2x, "2x");
-  add("Nasdaq 100 2x", STRUMENTI.lqq, p.nq2x, 2 * p.nq2x, "2x");
-  add("Oro 2x", STRUMENTI.lbul, p.gold2x, 2 * p.gold2x, "2x");
-  add("Argento 2x", STRUMENTI.lsil, p.silver2x, 2 * p.silver2x, "2x");
+  addLev("Nasdaq 100 2x", "Nasdaq 100 3x", STRUMENTI.lqq, STRUMENTI.nq3x, p.nq2x, p.espNq, p.levNq, "nq");
+  addLev("Oro 2x", "Oro 3x", STRUMENTI.lbul, STRUMENTI.gold3x, p.gold2x, p.tGold, p.levGold, "gold");
+  addLev("Argento 2x", "Argento 3x", STRUMENTI.lsil, STRUMENTI.silver3x, p.silver2x, p.tSilver, p.levSilver, "silver");
   add("BRK-B 2x", STRUMENTI.brk2, p.brk2x, 2 * p.brk2x, "2x");
   add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x");
   add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
@@ -331,7 +358,28 @@ function aggiornaPiano(d) {
     tr.appendChild(td(r.str ? r.str.nome : "—"));
     tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
     tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
-    tr.appendChild(td(r.tipo, "tipo"));
+    if (r.chiave) {
+      const c = document.createElement("td");
+      c.className = "tipo";
+      const sel = document.createElement("select");
+      sel.className = "lev";
+      sel.setAttribute("aria-label", "Leva " + r.voce);
+      for (const l of [2, 3]) {
+        const op = document.createElement("option");
+        op.value = l; op.textContent = l + "x";
+        if (l === r.lev) op.selected = true;
+        sel.appendChild(op);
+      }
+      sel.addEventListener("change", () => {
+        scelteLev[r.chiave] = Number(sel.value);
+        salvaScelte();
+        aggiornaImporto();
+      });
+      c.appendChild(sel);
+      tr.appendChild(c);
+    } else {
+      tr.appendChild(td(r.tipo, "tipo"));
+    }
     corpo.appendChild(tr);
   }
   const tot = document.createElement("tr");
@@ -363,7 +411,9 @@ function aggiornaPiano(d) {
     "Regole: in regime value la quota azionaria è 50% S&P 500 + 50% MSCI World; in regime growth " +
     "50% S&P 500 + 50% Nasdaq 100. NTSG (value) o NTSX (growth) coprono la quota azionaria e i bond " +
     "(0,60 € di bond per 1 € investito), senza superare il bond target. La garanzia Lombard è tenuta in " +
-    "attività a leva 1 (settori, core, azioni 1x, bond 1x, cassa); il resto va a leva 2 o in crypto a leva 1. " +
+    "attività a leva 1 (settori, core, azioni 1x, bond 1x, cassa); il resto va a leva 2 o 3 o in crypto a leva 1. " +
+    "Per S&P 500, Nasdaq 100, oro e argento puoi scegliere 2x o 3x dalla colonna Tipo: a parità di " +
+    "esposizione la 3x usa meno capitale, ma costa di più e oscilla di più. " +
     "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
   document.getElementById("piano").hidden = false;
 }
@@ -724,6 +774,7 @@ const graficoSettimanale = creaGrafico({
 });
 
 caricaInput();
+caricaScelte();
 for (const id of ["totale", "prestito", "garanzia"]) {
   document.getElementById(id).addEventListener("input", () => { salvaInput(); aggiornaImporto(); });
 }
