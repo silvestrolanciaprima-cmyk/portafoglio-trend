@@ -265,7 +265,7 @@ function calcolaPiano(d) {
 
   // Core efficiente: NTSG copre MSCI World (value), NTSX copre S&P 500 (growth).
   // Ogni euro di core dà 0,60 € di bond: il totale non supera il bond target.
-  const coreBudget = tBond / 0.6;
+  const coreBudget = Math.max(0, tBond) / 0.6;   // bond target sotto zero: niente core
   let ntsg = 0, ntsx = 0;
   if (tValue > 0) ntsg = Math.min(coreBudget, tMw / 0.9);
   if (tGrowth > 0) ntsx = Math.min(coreBudget - ntsg, tSp / 0.9);
@@ -394,6 +394,7 @@ function aggiornaPiano(d) {
   const avvisi = [];
   if (p.nav <= 0) avvisi.push("Il prestito è maggiore o uguale al totale disponibile.");
   if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
+  if (p.tBond < -0.5) avvisi.push("Bond target sotto zero (" + eur(p.tBond) + " €): il modello è short bond, il piano non lo replica.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutta la leva 3x non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
   const box = document.getElementById("piano-avvisi");
