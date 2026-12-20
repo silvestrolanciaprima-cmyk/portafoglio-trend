@@ -52,7 +52,14 @@ REND_TICKER = {
 # serie in dollari convertite in euro: oro, argento, BRK-B, bitcoin, ethereum
 REND_USD = {"oro1": "GC=F", "argento1": "SI=F", "brk1": "BRK-B",
             "btc1": "BTC-USD", "eth1": "ETH-USD"}
-# ETP a leva: 2x/3x = 2 o 3 volte il rendimento dell'ETF sottostante
+# ETP a leva e cripto: rendimento dai prezzi dell'ETP (in euro) quando disponibili.
+# LWLD non ha prezzi aggiornati su yfinance: resta il calcolo 2x sull'ETF sottostante.
+REND_ETP = {
+    "xs2l": "XS2L.MI", "sp3x": "3USL.MI", "lqq": "LQQ.PA", "nq3x": "QQQ3.MI",
+    "lbul": "LBUL.MI", "gold3x": "3GOL.MI", "lsil": "LSIL.MI", "silver3x": "3SIL.MI",
+    "brk2": "2BRK.AS", "bitc": "BITC.AS", "ceth": "CETH.AS",
+}
+# ripiego quando il prezzo dell'ETP manca (o ha split non aggiustati): leva x sottostante
 REND_LEVA = {"xs2l": ("csspx", 2), "sp3x": ("csspx", 3), "lwld": ("swda", 2),
              "lqq": ("csndx", 2), "nq3x": ("csndx", 3),
              "lbul": ("oro1", 2), "gold3x": ("oro1", 3),
@@ -557,7 +564,8 @@ def calcola_rendimenti(L: pd.Timestamp):
     ultimo_mese = L.to_period("M") + 1
     mesi = [ultimo_mese - i for i in range(11, -1, -1)]
     inizio = mesi[0].start_time.normalize() - pd.Timedelta(days=10)
-    tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) | {"EURUSD=X"})
+    tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) |
+                 set(REND_ETP.values()) | {"EURUSD=X"})
     cl = scarica_yf(tks, inizio.strftime("%Y-%m-%d"), oggi + pd.Timedelta(days=1))
     fx = cl["EURUSD=X"].ffill()
     px = {k: cl[tk].ffill() for k, tk in REND_TICKER.items()}
@@ -566,8 +574,39 @@ def calcola_rendimenti(L: pd.Timestamp):
     me = pd.DataFrame(px).resample("ME").last()
     me.index = me.index.to_period("M")
     rend = me.pct_change() * 100
+    # ETP con leva minore per lo stesso sottostante (serve a riconoscere gli split non aggiustati)
+    sorella = {}
+    for k, (base, leva) in REND_LEVA.items():
+        if k in REND_ETP and (base not in sorella or leva < sorella[base][1]):
+            sorella[base] = (k, leva)
     for k, (base, leva) in REND_LEVA.items():
         rend[k] = rend[base] * leva
+        tk = REND_ETP.get(k)
+        if not tk:
+            continue
+        c = cl[tk].dropna() if tk in cl.columns else pd.Series(dtype=float)
+        if len(c) < 5:
+            continue
+        r_d = c.pct_change()
+        sk, sl = sorella[base]
+        if sk == k:
+            rb_d = None
+        elif REND_ETP[sk] in cl.columns and cl[REND_ETP[sk]].notna().sum() >= 5:
+            sc = cl[REND_ETP[sk]].dropna()
+            rb_d = sc.pct_change().reindex(c.index).ffill() / sl
+        else:
+            rb_d = px[base].pct_change().reindex(c.index).ffill()
+        if rb_d is not None:
+            # split non aggiustati (es. 3SIL): salto giornaliero molto diverso dalla leva attesa
+            atteso = leva * rb_d
+            salto = (r_d - atteso).abs() > 0.30
+            if salto.any():
+                r_d[salto] = atteso[salto].clip(lower=-1)
+        idx = (1 + r_d.fillna(0)).cumprod()
+        m = idx.resample("ME").last()
+        m.index = m.index.to_period("M")
+        rr = (m.pct_change() * 100).reindex(rend.index)
+        rend[k] = rr.where(rr.notna(), rend[k])
     ultimo_giorno = max(cl[k].dropna().index.max() for k in cl.columns)
     out_mesi = {}
     for p in mesi:

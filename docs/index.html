@@ -534,9 +534,10 @@ function mostraMeseStorico() {
   const chiave = chiaveMese(m.dati_fino_al);
   const rend = rendDati ? rendDati[chiave] || null : null;
   aggiornaPiano(m, Object.assign({}, IDS_STORICO, { rend }));
-  let nota = "Rendimenti del mese dai prezzi di mercato degli strumenti: 2x e 3x = 2 o 3 volte il " +
-    "rendimento dell'ETF sottostante; Bitcoin ed Ethereum = prezzo spot in euro; BRK-B 2x = 2 volte " +
-    "BRK-B in euro; bond e merci short = rendimento cambiato di segno. Totale = rendimento del piano sul NAV.";
+  let nota = "Rendimenti del mese dai prezzi di mercato degli ETF/ETC e degli ETP a leva (2x e 3x). " +
+    "Se il prezzo dell'ETP a leva manca (LWLD, BRK-B 2x, Bitcoin ed Ethereum a gennaio) si usa la leva " +
+    "sull'ETF o sullo spot sottostante in euro. Bond e merci short = rendimento cambiato di segno. " +
+    "Totale = rendimento del piano sul NAV.";
   if (rendMese && rendMese === chiave && rendUltimo)
     nota += " Mese in corso: rendimenti fino al " + fmtData(rendUltimo) + ".";
   document.getElementById("storico-nota").textContent = nota;
