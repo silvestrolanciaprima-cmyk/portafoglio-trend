@@ -320,6 +320,7 @@ function calcolaPiano(d) {
   const cMix = budget - eFixed / 2;
   let mw2 = eMw / 2, brk2 = eBrk / 2;
   let sp2 = 0, sp3 = 0, nq2 = 0, nq3 = 0, gold2 = 0, gold3 = 0, sil2 = 0, sil3 = 0;
+  let sostituitoSp = 0;   // esposizione S&P 500 coperta col Nasdaq 100 (1 € Nasdaq = 1,5 € S&P 500)
   if (cMix >= eMix / 2 - 1e-9) {
     // La 2x basta per tutto: la 3x non serve. L'eventuale resto va in 1x
     // (stessa esposizione, costo minore, niente cassa ferma).
@@ -344,18 +345,24 @@ function calcolaPiano(d) {
     gold2 = (1 - f) * tGold / 2; gold3 = f * tGold / 3;
     sil2 = (1 - f) * tSilver / 2; sil3 = f * tSilver / 3;
   } else {
-    // Anche tutta la 3x non basta: resta un buco.
-    sp3 = eSp / 3; nq3 = eNq / 3; gold3 = tGold / 3; sil3 = tSilver / 3;
+    // Anche tutta la 3x non basta. Assunzione: 1 € di esposizione Nasdaq 100 vale 1,5 € di
+    // esposizione S&P 500. Sposto Δ € di S&P 500 nel Nasdaq (Δ/1,5 € di esposizione):
+    // la 3x costa Δ/4,5 invece di Δ/3 e si liberano Δ/9 € di capitale.
+    const buco = eMix / 3 - cMix;
+    sostituitoSp = Math.max(0, Math.min(eSp, 9 * buco));
+    const spEsp = eSp - sostituitoSp, nqEsp = eNq + sostituitoSp / 1.5;
+    sp3 = spEsp / 3; nq3 = nqEsp / 3; gold3 = tGold / 3; sil3 = tSilver / 3;
   }
 
   const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth;
   const cash = A - used;
   const oneXTotal = oneXBase + sp1x + mw1x + nq1x + Math.max(0, cash);
-  const gross = tStyle + tStaples + tHealth + tEnergy + tUtil + tBrk + tGold + tSilver + tBond + tBtc + tEth;
+  const gross = tStyle + tStaples + tHealth + tEnergy + tUtil + tBrk + tGold + tSilver + tBond + tBtc + tEth
+    - sostituitoSp / 3;
 
   return { A, L, G, nav, tValue, tGrowth, tStaples, tHealth, tEnergy, tUtil, tBrk, tGold, tSilver,
     tBond, tBtc, tEth, tStyle, tSp, tMw, tNq, ntsg, ntsx, bond1x, sp1x, mw1x, nq1x,
-    sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross };
+    sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross, sostituitoSp };
 }
 
 function aggiornaPiano(d, ids = {}) {
@@ -420,7 +427,9 @@ function aggiornaPiano(d, ids = {}) {
   document.getElementById(id("riepilogo", "piano-riepilogo")).textContent =
     "NAV " + eur(p.nav) + " € · esposizione lorda " + eur(p.gross) + " € · " +
     "attività a leva 1 (garanzia) " + eur(p.oneXTotal) + " € su " + eur(p.G) + " € · " +
-    "cassa " + eur(p.cash) + " €";
+    "cassa " + eur(p.cash) + " €" +
+    (p.sostituitoSp > 0.5 ? " · " + eur(p.sostituitoSp) + " € di S&P 500 coperti con " +
+      eur(p.sostituitoSp / 1.5) + " € di Nasdaq 100 (1:1,5)" : "");
 
   const avvisi = [];
   if (p.nav <= 0) avvisi.push("Il prestito è maggiore o uguale al totale disponibile.");
@@ -442,6 +451,8 @@ function aggiornaPiano(d, ids = {}) {
     "la 2x non entra nel capitale, a leva 3 (S&P 500, Nasdaq 100, oro, argento): la 3x è divisa in " +
     "parti uguali tra questi prodotti. Il piano usa sempre tutti i soldi disponibili: se la 2x avanza, " +
     "il resto va in ETF 1x (stessa esposizione, costo minore) e non resta cassa. " +
+    "Se anche tutta la 3x non basta, l'esposizione S&P 500 si copre col Nasdaq 100: " +
+    "1 € di esposizione Nasdaq 100 vale 1,5 € di esposizione S&P 500. " +
     "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
   document.getElementById(id("card", "piano")).hidden = false;
 }
