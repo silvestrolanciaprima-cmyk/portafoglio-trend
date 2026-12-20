@@ -150,7 +150,7 @@
     <div class="err" id="storico-avvisi" hidden style="margin-bottom:8px"></div>
     <div class="piano-wrap">
       <table class="piano">
-        <thead><tr><th>Voce</th><th>Importo (€)</th><th>Esposizione (€)</th><th>Strumento</th><th>ISIN</th><th>Ticker</th><th>Tipo</th></tr></thead>
+        <thead><tr><th>Voce</th><th>Importo (€)</th><th>Esposizione (€)</th><th>Strumento</th><th>ISIN</th><th>Ticker</th><th>Tipo</th><th>Rend.</th></tr></thead>
         <tbody id="storico-corpo"></tbody>
       </table>
     </div>
@@ -246,6 +246,7 @@ const STRUMENTI = {
 
 let ultimoDati = null;
 let storicoMesi = [];
+let rendDati = null, rendUltimo = null, rendMese = null;
 const IDS_STORICO = { card: "storico-card", corpo: "storico-corpo", leva: "storico-leva",
   riepilogo: "storico-riepilogo", avvisi: "storico-avvisi", titolo: "storico-titolo",
   nota: "storico-nota" };
@@ -308,7 +309,7 @@ function calcolaPiano(d) {
     if (!STRUMENTI[k]) continue;
     const importo = nav * (p.peso_pct || 0) / 100;
     if (importo > 0.5) { merciPos.push({ voce: p.voce, chiave: k, importo }); tMerciPos += importo; }
-    else if (importo < -0.5) merciNeg.push({ voce: p.voce, importo });
+    else if (importo < -0.5) merciNeg.push({ voce: p.voce, chiave: k, importo });
   }
   // Gli short (merci negative, bond negativo) liberano capitale e sono scritti come "short".
   const tMerciNeg = merciNeg.reduce((s, m) => s + m.importo, 0);
@@ -392,40 +393,50 @@ function aggiornaPiano(d, ids = {}) {
   const id = (k, def) => ids[k] || def;
   const p = calcolaPiano(d);
   const righe = [];
-  const add = (voce, str, importo, esposizione, tipo) => {
-    if (importo > 0.5) righe.push({ voce, str, importo, esposizione, tipo });
+  const add = (voce, str, importo, esposizione, tipo, chiave) => {
+    if (importo > 0.5) righe.push({ voce, str, importo, esposizione, tipo, chiave });
   };
-  add("Settori - staples", STRUMENTI.xlps, p.tStaples, p.tStaples, "garanzia 1x");
-  add("Settori - healthcare", STRUMENTI.xlvs, p.tHealth, p.tHealth, "garanzia 1x");
-  add("Settori - energy", STRUMENTI.xles, p.tEnergy, p.tEnergy, "garanzia 1x");
-  add("Settori - utilities", STRUMENTI.xlus, p.tUtil, p.tUtil, "garanzia 1x");
-  add("Core value (NTSG)", STRUMENTI.ntsg, p.ntsg, 1.5 * p.ntsg, "garanzia 1x");
-  add("Core growth (NTSX)", STRUMENTI.ntsx, p.ntsx, 1.5 * p.ntsx, "garanzia 1x");
-  add("S&P 500 1x", STRUMENTI.csspx, p.sp1x, p.sp1x, "garanzia 1x");
-  add("MSCI World 1x", STRUMENTI.swda, p.mw1x, p.mw1x, "garanzia 1x");
-  add("Nasdaq 100 1x", STRUMENTI.csndx, p.nq1x, p.nq1x, "garanzia 1x");
-  add("Bond 1x", STRUMENTI.em710, p.bond1x, p.bond1x, "1x");
+  add("Settori - staples", STRUMENTI.xlps, p.tStaples, p.tStaples, "garanzia 1x", "xlps");
+  add("Settori - healthcare", STRUMENTI.xlvs, p.tHealth, p.tHealth, "garanzia 1x", "xlvs");
+  add("Settori - energy", STRUMENTI.xles, p.tEnergy, p.tEnergy, "garanzia 1x", "xles");
+  add("Settori - utilities", STRUMENTI.xlus, p.tUtil, p.tUtil, "garanzia 1x", "xlus");
+  add("Core value (NTSG)", STRUMENTI.ntsg, p.ntsg, 1.5 * p.ntsg, "garanzia 1x", "ntsg");
+  add("Core growth (NTSX)", STRUMENTI.ntsx, p.ntsx, 1.5 * p.ntsx, "garanzia 1x", "ntsx");
+  add("S&P 500 1x", STRUMENTI.csspx, p.sp1x, p.sp1x, "garanzia 1x", "csspx");
+  add("MSCI World 1x", STRUMENTI.swda, p.mw1x, p.mw1x, "garanzia 1x", "swda");
+  add("Nasdaq 100 1x", STRUMENTI.csndx, p.nq1x, p.nq1x, "garanzia 1x", "csndx");
+  add("Bond 1x", STRUMENTI.em710, p.bond1x, p.bond1x, "1x", "em710");
   const SHORT = { nome: "short", isin: "—", ticker: "—" };
-  if (p.tBond < -0.5) righe.push({ voce: "Bond EM710", str: SHORT, importo: p.tBond, esposizione: p.tBond, tipo: "short" });
-  add("S&P 500 2x", STRUMENTI.xs2l, p.sp2, 2 * p.sp2, "2x");
-  add("S&P 500 3x", STRUMENTI.sp3x, p.sp3, 3 * p.sp3, "3x");
-  add("MSCI World 2x", STRUMENTI.lwld, p.mw2, 2 * p.mw2, "2x");
-  add("Nasdaq 100 2x", STRUMENTI.lqq, p.nq2, 2 * p.nq2, "2x");
-  add("Nasdaq 100 3x", STRUMENTI.nq3x, p.nq3, 3 * p.nq3, "3x");
-  add("Oro 2x", STRUMENTI.lbul, p.gold2, 2 * p.gold2, "2x");
-  add("Oro 3x", STRUMENTI.gold3x, p.gold3, 3 * p.gold3, "3x");
-  add("Argento 2x", STRUMENTI.lsil, p.sil2, 2 * p.sil2, "2x");
-  add("Argento 3x", STRUMENTI.silver3x, p.sil3, 3 * p.sil3, "3x");
-  add("BRK-B 2x", STRUMENTI.brk2, p.brk2, 2 * p.brk2, "2x");
+  if (p.tBond < -0.5) righe.push({ voce: "Bond EM710", str: SHORT, importo: p.tBond, esposizione: p.tBond, tipo: "short", chiave: "em710" });
+  add("S&P 500 2x", STRUMENTI.xs2l, p.sp2, 2 * p.sp2, "2x", "xs2l");
+  add("S&P 500 3x", STRUMENTI.sp3x, p.sp3, 3 * p.sp3, "3x", "sp3x");
+  add("MSCI World 2x", STRUMENTI.lwld, p.mw2, 2 * p.mw2, "2x", "lwld");
+  add("Nasdaq 100 2x", STRUMENTI.lqq, p.nq2, 2 * p.nq2, "2x", "lqq");
+  add("Nasdaq 100 3x", STRUMENTI.nq3x, p.nq3, 3 * p.nq3, "3x", "nq3x");
+  add("Oro 2x", STRUMENTI.lbul, p.gold2, 2 * p.gold2, "2x", "lbul");
+  add("Oro 3x", STRUMENTI.gold3x, p.gold3, 3 * p.gold3, "3x", "gold3x");
+  add("Argento 2x", STRUMENTI.lsil, p.sil2, 2 * p.sil2, "2x", "lsil");
+  add("Argento 3x", STRUMENTI.silver3x, p.sil3, 3 * p.sil3, "3x", "silver3x");
+  add("BRK-B 2x", STRUMENTI.brk2, p.brk2, 2 * p.brk2, "2x", "brk2");
   for (const m of p.merciPos) {
-    add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x");
+    add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x", m.chiave);
   }
   for (const m of p.merciNeg) {
-    righe.push({ voce: "Merci - " + m.voce.slice(8), str: SHORT, importo: m.importo, esposizione: m.importo, tipo: "short" });
+    righe.push({ voce: "Merci - " + m.voce.slice(8), str: SHORT, importo: m.importo, esposizione: m.importo, tipo: "short", chiave: m.chiave });
   }
-  add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x");
-  add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
-  if (p.cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: p.cash, esposizione: 0, tipo: "cassa" });
+  add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x", "bitc");
+  add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x", "ceth");
+  if (p.cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: p.cash, esposizione: 0, tipo: "cassa", chiave: null });
+
+  // Rendimenti del mese (solo tabella dei mesi passati): la short cambia segno.
+  const rend = ids.rend || null;
+  const rval = r => {
+    if (!rend || !r.chiave) return null;
+    const v = rend[r.chiave];
+    if (v === null || v === undefined) return null;
+    return r.tipo === "short" ? -v : v;
+  };
+  const fmtPct = (v, d = 2) => (v >= 0 ? "+" : "") + fmt(v, d) + "%";
 
   const corpo = document.getElementById(id("corpo", "piano-corpo"));
   corpo.innerHTML = "";
@@ -444,13 +455,33 @@ function aggiornaPiano(d, ids = {}) {
     tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
     tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
     tr.appendChild(td(r.tipo, "tipo"));
+    if (rend) {
+      const rv = rval(r);
+      const c = td(rv === null ? "—" : fmtPct(rv), "num");
+      if (rv !== null) c.style.color = rv >= 0 ? "#16a34a" : "#dc2626";
+      tr.appendChild(c);
+    }
     corpo.appendChild(tr);
   }
   const tot = document.createElement("tr");
   tot.className = "total";
-  tot.innerHTML = "<td>Totale investito</td><td></td><td></td><td></td><td></td><td></td><td></td>";
-  tot.children[1].textContent = eur(p.used);
-  tot.children[2].textContent = eur(p.gross);
+  const mkTd = txt => { const c = document.createElement("td"); c.textContent = txt; return c; };
+  tot.appendChild(mkTd("Totale investito"));
+  tot.appendChild(mkTd(eur(p.used)));
+  tot.appendChild(mkTd(eur(p.gross)));
+  for (let i = 0; i < 4; i++) tot.appendChild(mkTd(""));
+  if (rend) {
+    let somma = 0;
+    for (const r of righe) {
+      if (r.tipo === "cassa") continue;
+      const v = rval(r);
+      if (v !== null) somma += r.importo * v / 100;
+    }
+    const totPct = p.nav > 0 ? 100 * somma / p.nav : 0;
+    const c = mkTd(fmtPct(totPct));
+    c.style.color = totPct >= 0 ? "#16a34a" : "#dc2626";
+    tot.appendChild(c);
+  }
   corpo.appendChild(tot);
 
   const leva = p.nav > 0 ? p.gross / p.nav : 0;
@@ -489,11 +520,26 @@ function aggiornaPiano(d, ids = {}) {
   document.getElementById(id("card", "piano")).hidden = false;
 }
 
+const chiaveMese = s => {
+  let [y, m] = s.split("-").map(Number);
+  m += 1;
+  if (m > 12) { m = 1; y += 1; }
+  return y + "-" + String(m).padStart(2, "0");
+};
+
 function mostraMeseStorico() {
   const sel = document.getElementById("mese-storico");
   const m = storicoMesi[Number(sel.value)];
   if (!m) return;
-  aggiornaPiano(m, IDS_STORICO);
+  const chiave = chiaveMese(m.dati_fino_al);
+  const rend = rendDati ? rendDati[chiave] || null : null;
+  aggiornaPiano(m, Object.assign({}, IDS_STORICO, { rend }));
+  let nota = "Rendimenti del mese dai prezzi di mercato degli strumenti: 2x e 3x = 2 o 3 volte il " +
+    "rendimento dell'ETF sottostante; Bitcoin ed Ethereum = prezzo spot in euro; BRK-B 2x = 2 volte " +
+    "BRK-B in euro; bond e merci short = rendimento cambiato di segno. Totale = rendimento del piano sul NAV.";
+  if (rendMese && rendMese === chiave && rendUltimo)
+    nota += " Mese in corso: rendimenti fino al " + fmtData(rendUltimo) + ".";
+  document.getElementById("storico-nota").textContent = nota;
 }
 
 async function caricaStorico() {
@@ -501,6 +547,13 @@ async function caricaStorico() {
     const r = await fetch("storico.json?t=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("storico.json non trovato (" + r.status + ")");
     const tutti = await r.json();
+    try {
+      const rr = await fetch("rendimenti.json?t=" + Date.now(), { cache: "no-store" });
+      if (rr.ok) {
+        const rd = await rr.json();
+        rendDati = rd.mesi || null; rendUltimo = rd.ultimo_giorno; rendMese = rd.mese_in_corso;
+      }
+    } catch (e) {}
     storicoMesi = tutti.slice(-12);
     if (!storicoMesi.length) return;
     const sel = document.getElementById("mese-storico");

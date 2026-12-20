@@ -39,6 +39,25 @@ RISULTATI = DOCS / "risultati.json"
 STORICO = DOCS / "storico.json"
 GRAFICO = DOCS / "grafico.json"
 SETTIMANALE = DOCS / "settimanale.json"
+RENDIMENTI = DOCS / "rendimenti.json"
+
+# rendimenti mensili degli strumenti del piano: ETF/ETC in euro dai prezzi di mercato
+REND_TICKER = {
+    "csspx": "CSSPX.MI", "swda": "SWDA.MI", "csndx": "CSNDX.MI",
+    "xlps": "XLPS.MI", "xlvs": "XLVS.MI", "xles": "XLES.MI", "xlus": "XLUS.MI",
+    "ntsg": "NTSG.MI", "ntsx": "NTSX.MI", "em710": "EM710.MI",
+    "cacao": "COCO.MI", "zucchero": "SUGA.MI", "caffe": "COFF.MI",
+    "rame": "COPA.MI", "palladio": "PHPD.MI", "petrolio": "CRUD.MI",
+}
+# serie in dollari convertite in euro: oro, argento, BRK-B, bitcoin, ethereum
+REND_USD = {"oro1": "GC=F", "argento1": "SI=F", "brk1": "BRK-B",
+            "btc1": "BTC-USD", "eth1": "ETH-USD"}
+# ETP a leva: 2x/3x = 2 o 3 volte il rendimento dell'ETF sottostante
+REND_LEVA = {"xs2l": ("csspx", 2), "sp3x": ("csspx", 3), "lwld": ("swda", 2),
+             "lqq": ("csndx", 2), "nq3x": ("csndx", 3),
+             "lbul": ("oro1", 2), "gold3x": ("oro1", 3),
+             "lsil": ("argento1", 2), "silver3x": ("argento1", 3),
+             "brk2": ("brk1", 2), "bitc": ("btc1", 1), "ceth": ("eth1", 1)}
 
 MESI_IT = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
            "agosto", "settembre", "ottobre", "novembre", "dicembre")
@@ -531,6 +550,45 @@ def calcola_target(L: pd.Timestamp):
     return out, grafici
 
 
+def calcola_rendimenti(L: pd.Timestamp):
+    """Rendimenti mensili degli strumenti del piano per i 12 mesi target (da L+1 mese indietro).
+    L'ultimo mese (in corso) arriva all'ultimo prezzo disponibile. Scrive docs/rendimenti.json."""
+    oggi = pd.Timestamp.today().normalize()
+    ultimo_mese = L.to_period("M") + 1
+    mesi = [ultimo_mese - i for i in range(11, -1, -1)]
+    inizio = mesi[0].start_time.normalize() - pd.Timedelta(days=10)
+    tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) | {"EURUSD=X"})
+    cl = scarica_yf(tks, inizio.strftime("%Y-%m-%d"), oggi + pd.Timedelta(days=1))
+    fx = cl["EURUSD=X"].ffill()
+    px = {k: cl[tk].ffill() for k, tk in REND_TICKER.items()}
+    for nome, tk in REND_USD.items():
+        px[nome] = cl[tk].ffill() / fx
+    me = pd.DataFrame(px).resample("ME").last()
+    me.index = me.index.to_period("M")
+    rend = me.pct_change() * 100
+    for k, (base, leva) in REND_LEVA.items():
+        rend[k] = rend[base] * leva
+    ultimo_giorno = max(cl[k].dropna().index.max() for k in cl.columns)
+    out_mesi = {}
+    for p in mesi:
+        if p not in rend.index:
+            continue
+        riga = {}
+        for k in [*REND_TICKER, *REND_LEVA]:
+            v = rend.loc[p, k] if k in rend.columns else float("nan")
+            riga[k] = round(float(v), 2) if pd.notna(v) else None
+        out_mesi[p.strftime("%Y-%m")] = riga
+    out = {
+        "aggiornato_il": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ultimo_giorno": ultimo_giorno.strftime("%Y-%m-%d"),
+        "mese_in_corso": ultimo_giorno.strftime("%Y-%m"),
+        "mesi": out_mesi,
+    }
+    RENDIMENTI.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+    return out
+
+
 def salva_storico(res: dict):
     storico = []
     if STORICO.exists():
@@ -581,6 +639,11 @@ def main():
                            encoding="utf-8")
         SETTIMANALE.write_text(json.dumps(settimanale, ensure_ascii=False, separators=(",", ":")),
                                encoding="utf-8")
+    try:
+        rend = calcola_rendimenti(L)
+        print(f"rendimenti: {len(rend['mesi'])} mesi, ultimo giorno {rend['ultimo_giorno']}")
+    except Exception as e:
+        print(f"ATTENZIONE: rendimenti non aggiornati ({e})")
     print(f"\ntarget {res['target_per']} (dati al {res['dati_fino_al']}): leva {res['leva']:.2f}x")
     for p in res["posizioni"]:
         print(f"  {p['voce']:24s} {p['peso_pct']:8.2f}%  {p['euro_100k']:10,.0f}")
