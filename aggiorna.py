@@ -597,7 +597,15 @@ def calcola_rendimenti(L: pd.Timestamp):
     # apertura-apertura: dal primo giorno di borsa del mese al primo del mese dopo
     mo = pd.DataFrame(open_daily).resample("MS").first()
     mo.index = mo.index.to_period("M")
-    rend = mo.pct_change() * 100
+    rend = (mo.shift(-1) / mo - 1) * 100
+    # mese in corso: stima fino all'ultimo prezzo disponibile
+    if len(mo) > 0:
+        ultimo_mes = mo.index[-1]
+        for k in open_daily:
+            if k in mo.columns:
+                ultimo_prezzo = open_daily[k].iloc[-1] if len(open_daily[k]) else float("nan")
+                if pd.notna(ultimo_prezzo) and pd.notna(mo.loc[ultimo_mes, k]) and mo.loc[ultimo_mes, k] != 0:
+                    rend.loc[ultimo_mes, k] = (ultimo_prezzo / mo.loc[ultimo_mes, k] - 1) * 100
 
     sorella = {}
     for k, (base, leva) in REND_LEVA.items():
@@ -629,7 +637,14 @@ def calcola_rendimenti(L: pd.Timestamp):
         idx = (1 + r_d.fillna(0)).cumprod()
         m = idx.resample("MS").first()
         m.index = m.index.to_period("M")
-        rr = (m.pct_change() * 100).reindex(rend.index)
+        rr = (m.shift(-1) / m - 1) * 100
+        # mese in corso: stima fino all'ultimo prezzo disponibile
+        if len(m) > 0:
+            ultimo_mes = m.index[-1]
+            ultimo_val = idx.iloc[-1] if len(idx) else float("nan")
+            if pd.notna(ultimo_val) and pd.notna(m.loc[ultimo_mes]) and m.loc[ultimo_mes] != 0:
+                rr.loc[ultimo_mes] = (ultimo_val / m.loc[ultimo_mes] - 1) * 100
+        rr = rr.reindex(rend.index)
         rend[k] = rr.where(rr.notna(), rend[k])
     ultimo_giorno = max(close_df[k].dropna().index.max() for k in close_df.columns)
     out_mesi = {}
