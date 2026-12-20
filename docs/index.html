@@ -236,6 +236,12 @@ const STRUMENTI = {
   xlvs:  { nome: "Invesco Health Care", isin: "IE00B3WMTH43", ticker: "XLVS" },
   xles:  { nome: "Invesco Energy", isin: "IE00B435CG94", ticker: "XLES" },
   xlus:  { nome: "Invesco Utilities", isin: "IE00B3VPKB53", ticker: "XLUS" },
+  cacao:    { nome: "WisdomTree Cocoa", isin: "JE00B2QXZK10", ticker: "COCO (Milano)" },
+  zucchero: { nome: "WisdomTree Sugar", isin: "GB00B15KY658", ticker: "SUGA (Milano) · OD7R (Xetra)" },
+  caffe:    { nome: "WisdomTree Coffee", isin: "JE00BN7KB557", ticker: "COFF (Milano)" },
+  rame:     { nome: "WisdomTree Copper", isin: "GB00B15KXQ89", ticker: "COPA (Milano) · OD7C (Xetra)" },
+  palladio: { nome: "WisdomTree Physical Palladium", isin: "JE00B1VS3002", ticker: "PHPD (Milano) · VZLB (Xetra)" },
+  petrolio: { nome: "WisdomTree WTI Crude Oil", isin: "GB00B15KXV33", ticker: "CRUD (Milano)" },
 };
 
 let ultimoDati = null;
@@ -293,6 +299,18 @@ function calcolaPiano(d) {
   const tStyle = tValue + tGrowth;
   const tSp = tStyle / 2, tMw = tValue / 2, tNq = tGrowth / 2;
 
+  // Merci del trend: i pesi positivi si comprano con ETC 1x; i negativi (short) non si replicano.
+  const merciPos = [], merciNeg = [];
+  let tMerciPos = 0;
+  for (const p of d.posizioni) {
+    if (!p.voce.startsWith("trend - ")) continue;
+    const k = p.voce.slice(8);
+    if (!STRUMENTI[k]) continue;
+    const importo = nav * (p.peso_pct || 0) / 100;
+    if (importo > 0.5) { merciPos.push({ voce: p.voce, chiave: k, importo }); tMerciPos += importo; }
+    else if (importo < -0.5) merciNeg.push({ voce: p.voce, importo });
+  }
+
   // Core efficiente: NTSG copre MSCI World (value), NTSX copre S&P 500 (growth).
   // Ogni euro di core dà 0,60 € di bond: il totale non supera il bond target.
   const coreBudget = Math.max(0, tBond) / 0.6;   // bond target sotto zero: niente core
@@ -316,7 +334,7 @@ function calcolaPiano(d) {
   const eBrk = tBrk;
   const eMix = eSp + eNq + tGold + tSilver;  // S&P 500, Nasdaq 100, oro, argento (hanno la 3x)
   const eFixed = eMw + eBrk;                 // solo 2x
-  const budget = A - (oneXBase + sp1x + mw1x + nq1x + tBtc + tEth);
+  const budget = A - (oneXBase + sp1x + mw1x + nq1x + tBtc + tEth + tMerciPos);
   const cMix = budget - eFixed / 2;
   let mw2 = eMw / 2, brk2 = eBrk / 2;
   let sp2 = 0, sp3 = 0, nq2 = 0, nq3 = 0, gold2 = 0, gold3 = 0, sil2 = 0, sil3 = 0;
@@ -354,15 +372,16 @@ function calcolaPiano(d) {
     sp3 = spEsp / 3; nq3 = nqEsp / 3; gold3 = tGold / 3; sil3 = tSilver / 3;
   }
 
-  const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth;
+  const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth + tMerciPos;
   const cash = A - used;
   const oneXTotal = oneXBase + sp1x + mw1x + nq1x + Math.max(0, cash);
   const gross = tStyle + tStaples + tHealth + tEnergy + tUtil + tBrk + tGold + tSilver + tBond + tBtc + tEth
-    - sostituitoSp / 3;
+    + tMerciPos - sostituitoSp / 3;
 
   return { A, L, G, nav, tValue, tGrowth, tStaples, tHealth, tEnergy, tUtil, tBrk, tGold, tSilver,
     tBond, tBtc, tEth, tStyle, tSp, tMw, tNq, ntsg, ntsx, bond1x, sp1x, mw1x, nq1x,
-    sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross, sostituitoSp };
+    sp2, sp3, nq2, nq3, gold2, gold3, sil2, sil3, mw2, brk2, used, cash, oneXTotal, gross, sostituitoSp,
+    merciPos, merciNeg, tMerciPos };
 }
 
 function aggiornaPiano(d, ids = {}) {
@@ -392,6 +411,9 @@ function aggiornaPiano(d, ids = {}) {
   add("Argento 2x", STRUMENTI.lsil, p.sil2, 2 * p.sil2, "2x");
   add("Argento 3x", STRUMENTI.silver3x, p.sil3, 3 * p.sil3, "3x");
   add("BRK-B 2x", STRUMENTI.brk2, p.brk2, 2 * p.brk2, "2x");
+  for (const m of p.merciPos) {
+    add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x");
+  }
   add("Bitcoin 1x", STRUMENTI.bitc, p.tBtc, p.tBtc, "1x");
   add("Ethereum 1x", STRUMENTI.ceth, p.tEth, p.tEth, "1x");
   if (p.cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: p.cash, esposizione: 0, tipo: "cassa" });
@@ -437,6 +459,7 @@ function aggiornaPiano(d, ids = {}) {
   if (p.tBond < -0.5) avvisi.push("Bond target sotto zero (" + eur(p.tBond) + " €): il modello è short bond, il piano non lo replica.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutta la leva 3x non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
+  if (p.merciNeg.length) avvisi.push("Merci short non replicate: " + p.merciNeg.map(m => m.voce.slice(8) + " " + eur(m.importo) + " €").join(", ") + ".");
   const box = document.getElementById(id("avvisi", "piano-avvisi"));
   box.textContent = avvisi.join(" ");
   box.hidden = avvisi.length === 0;
@@ -453,6 +476,8 @@ function aggiornaPiano(d, ids = {}) {
     "il resto va in ETF 1x (stessa esposizione, costo minore) e non resta cassa. " +
     "Se anche tutta la 3x non basta, l'esposizione S&P 500 si copre col Nasdaq 100: " +
     "1 € di esposizione Nasdaq 100 vale 1,5 € di esposizione S&P 500. " +
+    "Le merci del trend (cacao, zucchero, caffè, rame, palladio, petrolio) sono comprate con ETC 1x " +
+    "per il peso positivo del modello; i pesi negativi (short) non si replicano. " +
     "I settori possono essere coperti con i titoli/ETF già in portafoglio. Importi arrotondati all'euro.";
   document.getElementById(id("card", "piano")).hidden = false;
 }
