@@ -366,7 +366,7 @@ function calcolaPiano(d) {
     sp2 = (1 - f) * eSp / 2; sp3 = f * eSp / 3;
     nq2 = (1 - f) * eNq / 2; nq3 = f * eNq / 3;
     gold2 = (1 - f) * tGold / 2; gold3 = f * tGold / 3;
-    sil2 = (1 - f) * tSilver / 2; sil3 = f * tSilver / 3;
+    sil2 = tSilver / 2; sil3 = 0;   // mai argento 3x
   } else {
     // Anche tutta la 3x non basta. Assunzione: 1 € di esposizione Nasdaq 100 vale 1,5 € di
     // esposizione S&P 500. Sposto Δ € di S&P 500 nel Nasdaq (Δ/1,5 € di esposizione):
@@ -374,7 +374,7 @@ function calcolaPiano(d) {
     const buco = eMix / 3 - cMix;
     sostituitoSp = Math.max(0, Math.min(eSp, 9 * buco));
     const spEsp = eSp - sostituitoSp, nqEsp = eNq + sostituitoSp / 1.5;
-    sp3 = spEsp / 3; nq3 = nqEsp / 3; gold3 = tGold / 3; sil3 = tSilver / 3;
+    sp3 = spEsp / 3; nq3 = nqEsp / 3; gold3 = tGold / 3; sil3 = 0;   // mai argento 3x
   }
 
   const used = oneXBase + sp1x + mw1x + nq1x + sp2 + mw2 + nq2 + gold2 + sil2 + brk2 + sp3 + nq3 + gold3 + sil3 + tBtc + tEth + tMerciPos + tMerciNeg + tBondNeg;
@@ -416,7 +416,7 @@ function aggiornaPiano(d, ids = {}) {
   add("Oro 2x", STRUMENTI.lbul, p.gold2, 2 * p.gold2, "2x", "lbul");
   add("Oro 3x", STRUMENTI.gold3x, p.gold3, 3 * p.gold3, "3x", "gold3x");
   add("Argento 2x", STRUMENTI.lsil, p.sil2, 2 * p.sil2, "2x", "lsil");
-  add("Argento 3x", STRUMENTI.silver3x, p.sil3, 3 * p.sil3, "3x", "silver3x");
+      // Argento 3x mai usato (regola: mai argento 3x)
   add("BRK-B 2x", STRUMENTI.brk2, p.brk2, 2 * p.brk2, "2x", "brk2");
   for (const m of p.merciPos) {
     add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x", m.chiave);
