@@ -313,7 +313,8 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         az = float(S["a1"][i]) * leva
         wv = float(S["w_val"][i])
         wd = np.asarray(S["W_dif_raw"][i], float)
-        dose_oro = min(1.0, max(0.0, 0.5 + 0.5 * float(S["seg_oro"].iloc[i])))
+        dose_oro_raw = 0.5 + 0.5 * float(S["seg_oro"].iloc[i])
+        dose_oro = max(0.70, min(1.0, dose_oro_raw))
         met = float(S["g0"][i]) * leva
         bond = float(S["b0"][i])
         dose_btc = min(1.0, max(0.0, 0.5 + 0.5 * float(seg_be.iloc[i])))

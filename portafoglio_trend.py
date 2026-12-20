@@ -609,7 +609,7 @@ def misura_rotazione(dates, rf, Re, Rb, Rg, Rs, pesi, nd, fxr, ff, px,
                                     w_brk, w_btc, Rbrk, Rbtc, q=q)
         # la stessa leva della produzione (expanding + regola del rimbalzo): ogni mese
         # deciso con la storia chiusa prima
-        lv, _ = leva_con_rimbalzo(r0, Lb)
+        lv = leva_expanding(r0, Lb)
         r = r0 + (lv - 1) * Lb
         m = metrics(pd.Series(r, index=nd))
         CAP = leva_di_produzione(r0, Lb)[1]
@@ -693,7 +693,9 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     Re = np.where(senza_blocco, Re_vg, (1 - PESO_DIFENSIVO) * Re_vg + PESO_DIFENSIVO * Re_dif)
     if ESPOSIZIONE_SEG:
         seg_oro = seg_rapporto(Rg, Rar)["rel"]
-        w_oro, w_arg = pesi_seg(seg_oro)
+        w_oro_raw, w_arg_raw = pesi_seg(seg_oro)
+        w_arg = np.clip(w_arg_raw, None, 0.30)
+        w_oro = 1.0 - w_arg
         Rg = w_oro * Rg + w_arg * Rar
     else:
         seg_oro = None
@@ -732,7 +734,8 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     # leva decisa mese per mese con la sola storia passata (expanding + regola del rimbalzo);
     # la seconda uscita e' quella del mese successivo all'ultimo rendimento disponibile
     # (quella che si usa per operare)
-    leva_serie, leva = leva_con_rimbalzo(r0, Lb)
+    leva_serie = leva_expanding(r0, Lb)
+    leva = leva_prossima(r0, Lb)
     CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
     CAP = min(CAP, CAP_MAX)
     return dict(real_raw=real_raw, real=real, cash_bond=cash_bond, pesi=pesi, q=q_serie, R=R, Rs=Rs,
@@ -800,7 +803,8 @@ def tabella_pesi(S, leva):
     az = float(S["a1"][-1]) * leva
     wd = np.asarray(S["W_dif_raw"][-1], float)
     wv = float(S["w_val"][-1])
-    dose = 0.5 + 0.5 * float(S["seg_oro"].iloc[-1]) if S["seg_oro"] is not None else 1.0
+    dose_raw = 0.5 + 0.5 * float(S["seg_oro"].iloc[-1]) if S["seg_oro"] is not None else 1.0
+    dose = max(0.70, min(1.0, dose_raw))
     met = float(S["g0"][-1]) * leva
     righe = [("azioni - value", az * (1 - PESO_DIFENSIVO) * wv),
              ("azioni - growth", az * (1 - PESO_DIFENSIVO) * (1 - wv))]
