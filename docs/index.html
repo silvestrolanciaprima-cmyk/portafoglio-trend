@@ -282,7 +282,7 @@ function aggiornaImporto() {
   for (const tr of document.getElementById("corpo").children) {
     tr.children[2].textContent = eur(nav * Number(tr.dataset.peso) / 100);
   }
-  if (ultimoDati) aggiornaPiano(ultimoDati);
+  if (ultimoDati) aggiornaPianoTurbo(ultimoDati);
   if (storicoMesi.length) mostraMeseStorico();
 }
 
@@ -1006,5 +1006,6 @@ btnAggiorna.addEventListener("click", async () => {
 });
 carica();
 </script>
+<script src="turbo.js"></script>
 </body>
 </html>
