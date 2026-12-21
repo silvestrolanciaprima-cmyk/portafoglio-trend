@@ -69,6 +69,8 @@ Q_SLEEVE_ALTO = 0.25    # quota quando il BASE e' sotto la soglia di drawdown
 Q_SLEEVE_BASSO = 0.10   # quota negli altri mesi
 SOGLIA_DD_SLEEVE = 0.05
 CAP_MAX = 2.50   # tetto di leva gia' approvato: il target 30% ora darebbe 2,6x
+# leva effettiva = 1 + ALFA_LEVA * (leva - 1): riduce la leva sopra 1x (tilt 50% + leva x 0,65)
+ALFA_LEVA = 0.65
 # regola "dopo il rimbalzo": leva 2,70x per 6/12/24 mesi dopo un rimbalzo da almeno -10%,
 # durata scelta dal drawdown assoluto; stop a -10% dal drawdown locale di regime
 LEVA_RIMBALZO = 2.70
@@ -610,6 +612,7 @@ def misura_rotazione(dates, rf, Re, Rb, Rg, Rs, pesi, nd, fxr, ff, px,
         # la stessa leva della produzione (expanding + regola del rimbalzo): ogni mese
         # deciso con la storia chiusa prima
         lv, _ = leva_con_rimbalzo(r0, Lb)
+        lv = 1.0 + ALFA_LEVA * (np.asarray(lv, float) - 1.0)
         r = r0 + (lv - 1) * Lb
         m = metrics(pd.Series(r, index=nd))
         CAP = leva_di_produzione(r0, Lb)[1]
@@ -649,6 +652,29 @@ def misura_rotazione(dates, rf, Re, Rb, Rg, Rs, pesi, nd, fxr, ff, px,
             print(f"    {modo:12s} {'VALUE' if s.iloc[-1] > 0 else 'GROWTH'}")
 
 
+def tilt_oro_spx(pesi, dates, Rg, fxr, ff, px):
+    """Tilt 50% su entrambi i lati fra azioni e preziosi, deciso dal rapporto oro/S&P 500
+    in euro (total return) contro la sua media a 14 mesi. Segnale di fine mese t: la media
+    usa i 14 mesi che finiscono in t (chiusi), e la riga t dei pesi vale per il mese t+1
+    (nessun look-ahead). Sopra la media: meta' del peso azionario va ai preziosi
+    (a' = 0,5a, g' = g + 0,5a). Sotto: meta' del peso preziosi va alle azioni
+    (a' = a + 0,5g, g' = 0,5g). Bond e totale invariati."""
+    p = np.array(pesi, dtype=float, copy=True)
+    mkt_usd = (ff["Mkt-RF"] + ff["RF"]).reindex(dates).fillna(0.0).to_numpy()
+    spy_r = (px["SPY"] / px["SPY"].shift(1)).to_numpy() * fxr - 1
+    spx_r = np.where(np.asarray(dates < o.TAGLIO), (1 + mkt_usd) * fxr - 1, spy_r)
+    spx_r = np.nan_to_num(spx_r); spx_r[0] = 0.0
+    gold_r = np.nan_to_num(np.asarray(Rg, float)); gold_r[0] = 0.0
+    rap = pd.Series(np.cumprod(1 + gold_r) / np.cumprod(1 + spx_r), index=dates)
+    ma14 = rap.rolling(14).mean()
+    sopra = ((rap > ma14) & ma14.notna()).to_numpy()
+    sotto = ((rap < ma14) & ma14.notna()).to_numpy()
+    a, g = p[:, 0].copy(), p[:, 2].copy()
+    p[sopra, 0], p[sopra, 2] = 0.5 * a[sopra], g[sopra] + 0.5 * a[sopra]
+    p[sotto, 0], p[sotto, 2] = a[sotto] + 0.5 * g[sotto], 0.5 * g[sotto]
+    return p
+
+
 def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
     soli dati contenuti in `dates`. Chiamata su una serie troncata restituisce esattamente i
@@ -661,6 +687,7 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     cash_bond = y_eur.to_numpy() < o.SOGLIA_BOND
     pesi = o.bond_nei_rischi(o.pesi_reattivi(real, k_eq=0.07, eq_min=0.35, slope=0.07,
                                              gmax=0.35, gmin=0.05), cash_bond)
+    pesi = tilt_oro_spx(pesi, dates, Rg, fxr, ff, px)
     R = costruisci(dates, Re, Rb, Rg, fxr, mercati=MERCATI_PTF)
     # serie storica del sleeve (regola bond inclusa) e pesi gamba per gamba: i pesi
     # servono alla regola dell'1%, che spalma le gambe piccole sulle altre
@@ -735,6 +762,8 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     # la seconda uscita e' quella del mese successivo all'ultimo rendimento disponibile
     # (quella che si usa per operare)
     leva_serie, leva = leva_con_rimbalzo(r0, Lb)
+    leva_serie = 1.0 + ALFA_LEVA * (np.asarray(leva_serie, float) - 1.0)
+    leva = 1.0 + ALFA_LEVA * (float(leva) - 1.0)
     CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
     CAP = min(CAP, CAP_MAX)
     return dict(real_raw=real_raw, real=real, cash_bond=cash_bond, pesi=pesi, q=q_serie, R=R, Rs=Rs,
@@ -875,7 +904,8 @@ def main():
     or_ = g0[-1] * leva
     trend_cap = q
     print(f"\noverlay Bollinger: esposizione {100 * e:.0f}% | tetto leva (target DD "
-          f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x | leva in vigore {leva:.1f}x")
+          f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x -> {1 + ALFA_LEVA * (CAP - 1):.2f}x con la "
+          f"scala x{ALFA_LEVA:.2f} | leva in vigore {leva:.2f}x")
     mese_dopo = MESI_IT[dates[-1].month % 12] + f" {dates[-1].year + (dates[-1].month == 12)}"
     print(f"\nsegnali e pesi calcolati sui dati chiusi al {dates[-1]:%d/%m/%Y} "
           f"(regola t-1: nessun dato del mese in corso)")
