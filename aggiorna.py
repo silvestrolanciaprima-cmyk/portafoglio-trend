@@ -574,7 +574,7 @@ def calcola_rendimenti(L: pd.Timestamp):
     mesi = [ultimo_mese - i for i in range(11, -1, -1)]
     inizio = mesi[0].start_time.normalize() - pd.Timedelta(days=10)
     tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) |
-                 set(REND_ETP.values()) | {"EURUSD=X", "^NDX"})
+                 set(REND_ETP.values()) | {"EURUSD=X", "^DJI", "^NDX"})
     import yfinance as yf
     raw = yf.download(tks, start=inizio.strftime("%Y-%m-%d"),
                       end=(oggi + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
