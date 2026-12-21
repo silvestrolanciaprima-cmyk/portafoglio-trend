@@ -1,0 +1,69 @@
+name: Fix rendimento turbo Dow Jones
+
+on:
+  push:
+    paths:
+      - .github/workflows/fix_dji.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Scarica anche il Dow Jones e ricalcola i rendimenti
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("aggiorna.py")
+          s = p.read_text(encoding="utf-8")
+          a = '                 set(REND_ETP.values()) | {"EURUSD=X", "^NDX"})'
+          b = '                 set(REND_ETP.values()) | {"EURUSD=X", "^DJI", "^NDX"})'
+          if a in s:
+              s = s.replace(a, b)
+              p.write_text(s, encoding="utf-8")
+              print("aggiorna.py: aggiunto ^DJI")
+          elif b in s:
+              print("aggiorna.py: ^DJI gia' presente")
+          else:
+              raise SystemExit("riga ticker non trovata in aggiorna.py")
+          PY
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, os.getcwd())
+          import pandas as pd
+          import aggiorna
+          out = aggiorna.calcola_rendimenti(pd.Timestamp("2026-11-30"))
+          mancanti = [m for m, v in out["mesi"].items() if v.get("dji_t") is None]
+          print("rendimenti:", len(out["mesi"]), "mesi | dji_t mancante in:", mancanti)
+          if mancanti:
+              raise SystemExit("dji_t mancante")
+          PY
+
+      - name: Salva le modifiche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add aggiorna.py docs/rendimenti.json
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Rendimenti: include il Dow Jones per il turbo"
+            git push
+          fi
