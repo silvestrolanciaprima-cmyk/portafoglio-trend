@@ -1,6 +1,7 @@
 // Piano operativo con i turbo Vontobel a scadenza (closed-end) + ETF/ETC a leva 1.
-// Caricato dopo lo script principale di index.html: usa fmt, eur, leggiNumero
-// e sostituisce il solo piano del mese corrente (lo storico resta col piano vecchio).
+// Caricato dopo lo script principale di index.html: ridefinisce aggiornaPiano, quindi
+// vale sia per il piano del mese corrente sia per i portafogli dei mesi passati
+// (con la colonna Rend. calcolata sui rendimenti degli strumenti).
 //
 // Ogni gamba con turbo (value, growth, oro, argento) e' divisa in due pezzi:
 // una parte in ETF/ETC 1x e una parte nel turbo. La quota di capitale in turbo
@@ -22,6 +23,9 @@ const TURBO_T = {
   lng:      { nome: "long", isin: "—", ticker: "—" },
   sht:      { nome: "short", isin: "—", ticker: "—" },
 };
+
+// Chiave del rendimento in rendimenti.json per gli strumenti che non ne hanno una propria.
+const TURBO_BASE = { sgold: "oro1", ssilv: "argento1", brk: "brk1" };
 
 function calcolaPianoTurbo(d) {
   const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0), G = leggiNumero("garanzia", 0);
@@ -110,9 +114,21 @@ function calcolaPianoTurbo(d) {
   return { A, L, G, nav, righe, f, used, gross, cash, oneXTotal, tValue, tGrowth, sostituitoSp: 0, gambe };
 }
 
-function aggiornaPianoTurbo(d) {
+function rendimentoRiga(r, rend) {
+  if (!rend || !r.chiave) return null;
+  const v = rend[TURBO_BASE[r.chiave] || r.chiave];
+  if (v === null || v === undefined) return null;
+  return r.tipo === "short" ? -v : v;
+}
+
+// Ridefinisce aggiornaPiano: usata dal mese corrente (senza rend) e dai mesi passati (con rend).
+function aggiornaPiano(d, ids = {}) {
+  const id = (k, def) => ids[k] || def;
+  const rend = ids.rend || null;
   const p = calcolaPianoTurbo(d);
-  const corpo = document.getElementById("piano-corpo");
+  const fmtPct = (v, dec = 2) => (v >= 0 ? "+" : "") + fmt(v, dec) + "%";
+
+  const corpo = document.getElementById(id("corpo", "piano-corpo"));
   corpo.innerHTML = "";
   for (const r of p.righe) {
     const tr = document.createElement("tr");
@@ -129,6 +145,12 @@ function aggiornaPianoTurbo(d) {
     tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
     tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
     tr.appendChild(td(r.tipo, "tipo"));
+    if (rend) {
+      const rv = rendimentoRiga(r, rend);
+      const c = td(rv === null ? "—" : fmtPct(rv), "num");
+      if (rv !== null) c.style.color = rv >= 0 ? "#16a34a" : "#dc2626";
+      tr.appendChild(c);
+    }
     corpo.appendChild(tr);
   }
   const tot = document.createElement("tr");
@@ -138,11 +160,24 @@ function aggiornaPianoTurbo(d) {
   tot.appendChild(mkTd(eur(p.used)));
   tot.appendChild(mkTd(eur(p.gross)));
   for (let i = 0; i < 4; i++) tot.appendChild(mkTd(""));
+  if (rend) {
+    let somma = 0;
+    for (const r of p.righe) {
+      if (r.tipo === "cassa") continue;
+      const v = rendimentoRiga(r, rend);
+      // short: importo ed esposizione sono negativi, il guadagno si misura sul valore assoluto
+      if (v !== null) somma += Math.abs(r.importo) * v / 100;
+    }
+    const totPct = p.nav > 0 ? 100 * somma / p.nav : 0;
+    const c = mkTd(fmtPct(totPct));
+    c.style.color = totPct >= 0 ? "#16a34a" : "#dc2626";
+    tot.appendChild(c);
+  }
   corpo.appendChild(tot);
 
   const leva = p.nav > 0 ? p.gross / p.nav : 0;
-  document.getElementById("piano-leva").textContent = fmt(leva) + "× NAV";
-  document.getElementById("piano-riepilogo").textContent =
+  document.getElementById(id("leva", "piano-leva")).textContent = fmt(leva) + "× NAV";
+  document.getElementById(id("riepilogo", "piano-riepilogo")).textContent =
     "NAV " + eur(p.nav) + " € · esposizione lorda " + eur(p.gross) + " € · " +
     "attività a leva 1 (garanzia) " + eur(p.oneXTotal) + " € su " + eur(p.G) + " € · " +
     "cassa " + eur(Math.abs(p.cash) < 0.5 ? 0 : p.cash) + " € · quota in turbo " +
@@ -153,13 +188,13 @@ function aggiornaPianoTurbo(d) {
   if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutti i turbo non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
-  const box = document.getElementById("piano-avvisi");
+  const box = document.getElementById(id("avvisi", "piano-avvisi"));
   box.textContent = avvisi.join(" ");
   box.hidden = avvisi.length === 0;
 
   const stile = p.tValue > 0 && p.tGrowth > 0 ? "value + growth" : (p.tGrowth > 0 ? "growth" : "value");
-  document.getElementById("piano-titolo").textContent = "Cosa comprare · regime " + stile;
-  document.getElementById("piano-nota").innerHTML =
+  document.getElementById(id("titolo", "piano-titolo")).textContent = "Cosa comprare · regime " + stile;
+  document.getElementById(id("nota", "piano-nota")).innerHTML =
     "Turbo Vontobel a scadenza + ETF/ETC a leva 1. " +
     "Value: Russell 2000 1x + turbo sul Dow Jones; growth: S&P 500 1x + turbo sul Nasdaq 100; " +
     "oro e argento: ETC 1x + turbo. I turbo sono long, in euro, con scadenza giugno 2027; " +
@@ -169,5 +204,34 @@ function aggiornaPianoTurbo(d) {
     "Settori, bond, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
     "le merci del trend sono ETC 1x per il peso positivo e short per il negativo. " +
     "La garanzia Lombard resta in attività a leva 1. Importi arrotondati all'euro.";
-  document.getElementById("piano").hidden = false;
+  document.getElementById(id("card", "piano")).hidden = false;
 }
+
+function aggiornaPianoTurbo(d) {
+  aggiornaPiano(d);
+}
+
+// Mesi passati: stesso piano turbo, con la colonna Rend. del mese selezionato.
+function mostraMeseStorico() {
+  const sel = document.getElementById("mese-storico");
+  const m = storicoMesi[Number(sel.value)];
+  if (!m) return;
+  const chiave = chiaveMese(m.dati_fino_al);
+  const rend = rendDati ? rendDati[chiave] || null : null;
+  aggiornaPiano(m, Object.assign({}, IDS_STORICO, { rend }));
+  let nota = "Piano con turbo Vontobel a scadenza + ETF/ETC a leva 1, con le regole attuali " +
+    "(ricalcolato sui dati chiusi a fine mese precedente). " +
+    "Rendimenti del mese = rendimento degli strumenti del piano, apertura-apertura in euro " +
+    "(dal primo giorno di borsa del mese al primo del mese dopo). " +
+    "Per i turbo il rendimento è stimato con la formula del certificato: " +
+    "(sottostante − barriera) a inizio mese dopo diviso (sottostante − barriera) a inizio mese, meno 1; " +
+    "le barriere sono quelle dei certificati scelti oggi (scadenza giugno 2027), quindi per i mesi passati " +
+    "i rendimenti dei turbo sono una stima. " +
+    "Oro e argento 1x usano il prezzo spot in euro; BRK-B usa Berkshire in euro. " +
+    "Bond e merci short = rendimento cambiato di segno. Totale = rendimento del piano sul NAV.";
+  if (rendMese && rendMese === chiave && rendUltimo)
+    nota += " Mese in corso: rendimenti fino al " + fmtData(rendUltimo) + ".";
+  document.getElementById("storico-nota").textContent = nota;
+}
+
+document.getElementById("mese-storico").addEventListener("change", mostraMeseStorico);
