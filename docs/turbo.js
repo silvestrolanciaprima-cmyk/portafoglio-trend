@@ -1,0 +1,173 @@
+// Piano operativo con i turbo Vontobel a scadenza (closed-end) + ETF/ETC a leva 1.
+// Caricato dopo lo script principale di index.html: usa fmt, eur, leggiNumero
+// e sostituisce il solo piano del mese corrente (lo storico resta col piano vecchio).
+//
+// Ogni gamba con turbo (value, growth, oro, argento) e' divisa in due pezzi:
+// una parte in ETF/ETC 1x e una parte nel turbo. La quota di capitale in turbo
+// (f) e' la stessa per tutte le gambe con turbo e si sceglie in modo che il
+// capitale investito sia uguale a A = NAV + prestito.
+
+const TURBO_T = {
+  dji_t:    { nome: "Vontobel Turbo Certificate Dow Jones", isin: "DE000BE73M19", ticker: "Vontobel · Turbo Certificate",
+              leva: 6.03, scad: "17/06/2027", ko: 42000, sotto: "Dow Jones Industrial Average" },
+  ndx_t:    { nome: "Vontobel Turbo Certificate Nasdaq 100", isin: "DE000BE5BED5", ticker: "Vontobel · Turbo Certificate",
+              leva: 3.80, scad: "17/06/2027", ko: 20800, sotto: "Nasdaq-100" },
+  gold_t:   { nome: "Vontobel Turbo Certificate Oro", isin: "DE000BE6DHK7", ticker: "Vontobel · Turbo Certificate",
+              leva: 3.88, scad: "18/06/2027", ko: 2740, sotto: "Oro (Troy Ounce)" },
+  silver_t: { nome: "Vontobel Turbo Certificate Argento", isin: "DE000BE44NQ2", ticker: "Vontobel · Turbo Certificate",
+              leva: 2.87, scad: "18/06/2027", ko: 28, sotto: "Argento (Troy Ounce)" },
+  rut:      { nome: "SPDR Russell 2000 US Small Cap", isin: "IE00BJ38QD84", ticker: "R2US (Milano)" },
+  sgold:    { nome: "Invesco Physical Gold ETC", isin: "IE00B579F325", ticker: "SGLD (Milano)" },
+  ssilv:    { nome: "WisdomTree Physical Silver", isin: "JE00B1VS3333", ticker: "PHAG (Milano)" },
+  lng:      { nome: "long", isin: "—", ticker: "—" },
+  sht:      { nome: "short", isin: "—", ticker: "—" },
+};
+
+function calcolaPianoTurbo(d) {
+  const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0), G = leggiNumero("garanzia", 0);
+  const nav = Math.max(0, A - L);
+  const w = {};
+  for (const p of d.posizioni) w[p.voce] = p.peso_pct;
+  const T = k => nav * (w[k] || 0) / 100;
+  const tValue = T("azioni - value"), tGrowth = T("azioni - growth");
+  const tStaples = T("azioni - staples"), tHealth = T("azioni - healthcare");
+  const tEnergy = T("azioni - energy"), tUtil = T("azioni - utilities");
+  const tBrk = T("azioni - BRK-B"), tGold = T("metallo - oro"), tSilver = T("metallo - argento");
+  const tBond = T("bond EM710"), tBtc = T("bitcoin - BTC"), tEth = T("bitcoin - ETH");
+
+  const merciPos = [], merciNeg = [];
+  let tMerciPos = 0;
+  for (const p of d.posizioni) {
+    if (!p.voce.startsWith("trend - ")) continue;
+    const k = p.voce.slice(8);
+    if (!STRUMENTI[k]) continue;
+    const importo = nav * (p.peso_pct || 0) / 100;
+    if (importo > 0.5) { merciPos.push({ voce: p.voce, chiave: k, importo }); tMerciPos += importo; }
+    else if (importo < -0.5) merciNeg.push({ voce: p.voce, chiave: k, importo });
+  }
+  const tMerciNeg = merciNeg.reduce((s, m) => s + m.importo, 0);
+  const tBondNeg = Math.min(0, tBond);
+  const shortProc = -(tMerciNeg + tBondNeg);
+
+  const gambe = [];
+  if (tValue > 0.5) gambe.push({ nome: "value", turbo: "dji_t", etf: "rut", E: tValue,
+    voce1: "Azioni value - Russell 2000 1x", voceT: "Azioni value - Turbo Dow Jones" });
+  if (tGrowth > 0.5) gambe.push({ nome: "growth", turbo: "ndx_t", etf: "csspx", E: tGrowth,
+    voce1: "Azioni growth - S&P 500 1x", voceT: "Azioni growth - Turbo Nasdaq 100" });
+  if (tGold > 0.5) gambe.push({ nome: "oro", turbo: "gold_t", etf: "sgold", E: tGold,
+    voce1: "Oro 1x", voceT: "Oro - Turbo" });
+  if (tSilver > 0.5) gambe.push({ nome: "argento", turbo: "silver_t", etf: "ssilv", E: tSilver,
+    voce1: "Argento 1x", voceT: "Argento - Turbo" });
+  for (const g of gambe) g.Lt = TURBO_T[g.turbo].leva;
+
+  const eOneX = tStaples + tHealth + tEnergy + tUtil + tBrk + Math.max(0, tBond) + tBtc + tEth + tMerciPos;
+  const capNeed = f => gambe.reduce((s, g) => s + g.E / (1 + f * (g.Lt - 1)), 0) + eOneX - shortProc;
+  let f = 0;
+  if (gambe.length) {
+    if (capNeed(1) >= A) f = 1;           // nemmeno tutta la leva basta
+    else if (capNeed(0) <= A) f = 0;      // i soldi bastano anche senza turbo
+    else {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2;
+        if (capNeed(mid) > A) lo = mid; else hi = mid;
+      }
+      f = (lo + hi) / 2;
+    }
+  }
+  for (const g of gambe) {
+    g.C = g.E / (1 + f * (g.Lt - 1));
+    g.y = f * g.C;           // capitale nel turbo
+    g.x = g.C - g.y;         // capitale nell'ETF/ETC 1x
+  }
+
+  const righe = [];
+  const add = (voce, str, importo, esposizione, tipo, chiave) => {
+    if (importo > 0.5) righe.push({ voce, str, importo, esposizione, tipo, chiave });
+  };
+  add("Settori - staples", STRUMENTI.xlps, tStaples, tStaples, "garanzia 1x", "xlps");
+  add("Settori - healthcare", STRUMENTI.xlvs, tHealth, tHealth, "garanzia 1x", "xlvs");
+  add("Settori - energy", STRUMENTI.xles, tEnergy, tEnergy, "garanzia 1x", "xles");
+  add("Settori - utilities", STRUMENTI.xlus, tUtil, tUtil, "garanzia 1x", "xlus");
+  if (tBrk > 0.5) add("Azioni - BRK-B", TURBO_T.lng, tBrk, tBrk, "long 1x", "brk");
+  for (const g of gambe) {
+    add(g.voce1, g.etf === "csspx" ? STRUMENTI.csspx : TURBO_T[g.etf], g.x, g.x, "1x", g.etf);
+    add(g.voceT, TURBO_T[g.turbo], g.y, g.Lt * g.y, "turbo " + fmt(g.Lt) + "x", g.turbo);
+  }
+  add("Bond EM710 1x", STRUMENTI.em710, Math.max(0, tBond), Math.max(0, tBond), "1x", "em710");
+  if (tBond < -0.5) righe.push({ voce: "Bond EM710", str: TURBO_T.sht, importo: tBond, esposizione: tBond, tipo: "short", chiave: "em710" });
+  for (const m of merciPos) add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x", m.chiave);
+  for (const m of merciNeg) righe.push({ voce: "Merci - " + m.voce.slice(8), str: TURBO_T.sht, importo: m.importo, esposizione: m.importo, tipo: "short", chiave: m.chiave });
+  add("Bitcoin 1x", STRUMENTI.bitc, tBtc, tBtc, "1x", "bitc");
+  add("Ethereum 1x", STRUMENTI.ceth, tEth, tEth, "1x", "ceth");
+
+  const used = righe.reduce((s, r) => s + r.importo, 0);
+  const gross = righe.reduce((s, r) => s + r.esposizione, 0);
+  const cash = A - used;
+  if (cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: cash, esposizione: 0, tipo: "cassa", chiave: null });
+  const oneXTotal = tStaples + tHealth + tEnergy + tUtil + tBrk + Math.max(0, tBond) + tBtc + tEth + tMerciPos
+    + gambe.reduce((s, g) => s + g.x, 0) + Math.max(0, cash);
+  return { A, L, G, nav, righe, f, used, gross, cash, oneXTotal, tValue, tGrowth, sostituitoSp: 0, gambe };
+}
+
+function aggiornaPianoTurbo(d) {
+  const p = calcolaPianoTurbo(d);
+  const corpo = document.getElementById("piano-corpo");
+  corpo.innerHTML = "";
+  for (const r of p.righe) {
+    const tr = document.createElement("tr");
+    const td = (txt, cls) => {
+      const c = document.createElement("td");
+      if (cls) c.className = cls;
+      c.textContent = txt;
+      return c;
+    };
+    tr.appendChild(td(r.voce));
+    tr.appendChild(td(eur(r.importo), "num"));
+    tr.appendChild(td(eur(r.esposizione), "num"));
+    tr.appendChild(td(r.str ? r.str.nome : "—"));
+    tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
+    tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
+    tr.appendChild(td(r.tipo, "tipo"));
+    corpo.appendChild(tr);
+  }
+  const tot = document.createElement("tr");
+  tot.className = "total";
+  const mkTd = txt => { const c = document.createElement("td"); c.textContent = txt; return c; };
+  tot.appendChild(mkTd("Totale investito"));
+  tot.appendChild(mkTd(eur(p.used)));
+  tot.appendChild(mkTd(eur(p.gross)));
+  for (let i = 0; i < 4; i++) tot.appendChild(mkTd(""));
+  corpo.appendChild(tot);
+
+  const leva = p.nav > 0 ? p.gross / p.nav : 0;
+  document.getElementById("piano-leva").textContent = fmt(leva) + "× NAV";
+  document.getElementById("piano-riepilogo").textContent =
+    "NAV " + eur(p.nav) + " € · esposizione lorda " + eur(p.gross) + " € · " +
+    "attività a leva 1 (garanzia) " + eur(p.oneXTotal) + " € su " + eur(p.G) + " € · " +
+    "cassa " + eur(Math.abs(p.cash) < 0.5 ? 0 : p.cash) + " € · quota in turbo " +
+    fmt(100 * p.f, 0) + "% del capitale investito";
+
+  const avvisi = [];
+  if (p.nav <= 0) avvisi.push("Il prestito è maggiore o uguale al totale disponibile.");
+  if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
+  if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutti i turbo non basta.");
+  if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
+  const box = document.getElementById("piano-avvisi");
+  box.textContent = avvisi.join(" ");
+  box.hidden = avvisi.length === 0;
+
+  const stile = p.tValue > 0 && p.tGrowth > 0 ? "value + growth" : (p.tGrowth > 0 ? "growth" : "value");
+  document.getElementById("piano-titolo").textContent = "Cosa comprare · regime " + stile;
+  document.getElementById("piano-nota").innerHTML =
+    "Turbo Vontobel a scadenza + ETF/ETC a leva 1. " +
+    "Value: Russell 2000 1x + turbo sul Dow Jones; growth: S&P 500 1x + turbo sul Nasdaq 100; " +
+    "oro e argento: ETC 1x + turbo. I turbo sono long, in euro, con scadenza giugno 2027; " +
+    "la leva indicata è quella di oggi e varia col prezzo del sottostante. " +
+    "La quota di capitale investita in turbo è la stessa per tutte le gambe con turbo ed è scelta " +
+    "così che il capitale investito sia uguale a totale disponibile (NAV + prestito): il resto va in ETF/ETC 1x. " +
+    "Settori, bond, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
+    "le merci del trend sono ETC 1x per il peso positivo e short per il negativo. " +
+    "La garanzia Lombard resta in attività a leva 1. Importi arrotondati all'euro.";
+  document.getElementById("piano").hidden = false;
+}
