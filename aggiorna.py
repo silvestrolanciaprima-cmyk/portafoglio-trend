@@ -48,6 +48,7 @@ REND_TICKER = {
     "ntsg": "NTSG.MI", "ntsx": "NTSX.MI", "em710": "EM710.MI",
     "cacao": "COCO.MI", "zucchero": "SUGA.MI", "caffe": "COFF.MI",
     "rame": "COPA.MI", "palladio": "PHPD.MI", "petrolio": "CRUD.MI",
+    "rut": "R2US.MI",
 }
 # serie in dollari convertite in euro: oro, argento, BRK-B, bitcoin, ethereum
 REND_USD = {"oro1": "GC=F", "argento1": "SI=F", "brk1": "BRK-B",
@@ -59,6 +60,12 @@ REND_ETP = {
     "lbul": "LBUL.MI", "gold3x": "3GOL.MI", "lsil": "LSIL.MI", "silver3x": "3SIL.MI",
     "brk2": "2BRK.AS", "bitc": "BITC.AS", "ceth": "CETH.AS",
 }
+# turbo Vontobel a scadenza: chiave -> (ticker Yahoo del sottostante, barriera).
+# Il certificato vale ratio x (sottostante - barriera): il rendimento mensile si stima
+# dal rapporto tra (sottostante - barriera) a inizio mese e a inizio mese dopo.
+TURBO_REND = {"dji_t": ("^DJI", 42000.0), "ndx_t": ("^NDX", 20800.0),
+              "gold_t": ("GC=F", 2740.0), "silver_t": ("SI=F", 28.0)}
+
 # ripiego quando il prezzo dell'ETP manca (o ha split non aggiustati): leva x sottostante
 REND_LEVA = {"xs2l": ("csspx", 2), "sp3x": ("csspx", 3), "lwld": ("swda", 2),
              "lqq": ("csndx", 2), "nq3x": ("csndx", 3),
@@ -567,7 +574,7 @@ def calcola_rendimenti(L: pd.Timestamp):
     mesi = [ultimo_mese - i for i in range(11, -1, -1)]
     inizio = mesi[0].start_time.normalize() - pd.Timedelta(days=10)
     tks = sorted(set(REND_TICKER.values()) | set(REND_USD.values()) |
-                 set(REND_ETP.values()) | {"EURUSD=X"})
+                 set(REND_ETP.values()) | {"EURUSD=X", "^NDX"})
     import yfinance as yf
     raw = yf.download(tks, start=inizio.strftime("%Y-%m-%d"),
                       end=(oggi + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
@@ -647,13 +654,24 @@ def calcola_rendimenti(L: pd.Timestamp):
                 rr.loc[ultimo_mes] = (ultimo_val / m.loc[ultimo_mes] - 1) * 100
         rr = rr.reindex(rend.index)
         rend[k] = rr.where(rr.notna(), rend[k])
+    for k, (tk, ko) in TURBO_REND.items():
+        if tk not in open_df.columns:
+            continue
+        op = open_df[tk].ffill()
+        v = op.resample("MS").first() - ko
+        rr = (v.shift(-1) / v - 1) * 100
+        ultimo_px = op.dropna().iloc[-1] if op.notna().any() else float("nan")
+        if len(v) and pd.notna(ultimo_px) and pd.notna(v.iloc[-1]) and v.iloc[-1] > 0:
+            rr.iloc[-1] = ((ultimo_px - ko) / v.iloc[-1] - 1) * 100
+        rr.index = rr.index.to_period("M")
+        rend[k] = rr.reindex(rend.index)
     ultimo_giorno = max(close_df[k].dropna().index.max() for k in close_df.columns)
     out_mesi = {}
     for p in mesi:
         if p not in rend.index:
             continue
         riga = {}
-        for k in [*REND_TICKER, *REND_LEVA]:
+        for k in [*REND_TICKER, *REND_LEVA, "oro1", "argento1", "brk1", *TURBO_REND]:
             v = rend.loc[p, k] if k in rend.columns else float("nan")
             riga[k] = round(float(v), 2) if pd.notna(v) else None
         out_mesi[p.strftime("%Y-%m")] = riga
