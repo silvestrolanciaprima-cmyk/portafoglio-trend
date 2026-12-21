@@ -609,7 +609,7 @@ def misura_rotazione(dates, rf, Re, Rb, Rg, Rs, pesi, nd, fxr, ff, px,
                                     w_brk, w_btc, Rbrk, Rbtc, q=q)
         # la stessa leva della produzione (expanding + regola del rimbalzo): ogni mese
         # deciso con la storia chiusa prima
-        lv = leva_expanding(r0, Lb)
+        lv, _ = leva_con_rimbalzo(r0, Lb)
         r = r0 + (lv - 1) * Lb
         m = metrics(pd.Series(r, index=nd))
         CAP = leva_di_produzione(r0, Lb)[1]
@@ -734,8 +734,7 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     # leva decisa mese per mese con la sola storia passata (expanding + regola del rimbalzo);
     # la seconda uscita e' quella del mese successivo all'ultimo rendimento disponibile
     # (quella che si usa per operare)
-    leva_serie = leva_expanding(r0, Lb)
-    leva = leva_prossima(r0, Lb)
+    leva_serie, leva = leva_con_rimbalzo(r0, Lb)
     CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
     CAP = min(CAP, CAP_MAX)
     return dict(real_raw=real_raw, real=real, cash_bond=cash_bond, pesi=pesi, q=q_serie, R=R, Rs=Rs,
