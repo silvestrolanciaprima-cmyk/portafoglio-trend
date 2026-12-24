@@ -1,0 +1,291 @@
+name: Nuova bussola - switch 14 mesi (tilt 50% leva ridotta / no tilt leva piena)
+
+on:
+  push:
+    paths:
+      - .github/workflows/bussola_switch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Applica lo switch 14 mesi/10% in portafoglio_trend.py
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("portafoglio_trend.py")
+          s = p.read_text(encoding="utf-8")
+
+          old = '''CAP_MAX = 2.50   # tetto di leva gia' approvato: il target 30% ora darebbe 2,6x
+          # leva effettiva = 1 + ALFA_LEVA * (leva - 1): riduce la leva sopra 1x (tilt 50% + leva x 0,65)
+          ALFA_LEVA = 0.65
+          '''
+          new = '''CAP_MAX = 2.50   # tetto di leva gia' approvato: il target 30% ora darebbe 2,6x
+          # leva effettiva = 1 + ALFA_LEVA * (leva - 1): riduce la leva sopra 1x (tilt 50% + leva x 0,65)
+          ALFA_LEVA = 0.65
+          # switch fra le due varianti di produzione, deciso ogni mese con i rendimenti chiusi:
+          # A = tilt 50% oro/SPX + leva ridotta (x ALFA_LEVA), B = nessun tilt + leva piena (x 1)
+          SWITCH_MESI = 14
+          SWITCH_SOGLIA = 0.10
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          old = '''def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
+              """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
+              soli dati contenuti in `dates`. Chiamata su una serie troncata restituisce esattamente i
+              pesi che la strategia avrebbe avuto a quel mese: e' cio' che verifica verifica_portafoglio.
+              Non stampa nulla (le stampe stanno in stampa_segnali)."""
+              nd = dates[1:]
+          '''
+          new = '''def _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, tilt=True, alfa=ALFA_LEVA):
+              """Segnali e pesi di una singola variante: tilt=True aggiunge il tilt 50% oro/SPX,
+              alfa scala la leva (1 + alfa * (leva - 1)). Usata da segnali_di_produzione per
+              calcolare le due varianti A e B sulla stessa storia, senza look-ahead."""
+              nd = dates[1:]
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          old = '''    pesi = o.bond_nei_rischi(o.pesi_reattivi(real, k_eq=0.07, eq_min=0.35, slope=0.07,
+                                                       gmax=0.35, gmin=0.05), cash_bond)
+              pesi = tilt_oro_spx(pesi, dates, Rg, fxr, ff, px)
+              R = costruisci(dates, Re, Rb, Rg, fxr, mercati=MERCATI_PTF)
+          '''
+          new = '''    pesi = o.bond_nei_rischi(o.pesi_reattivi(real, k_eq=0.07, eq_min=0.35, slope=0.07,
+                                                       gmax=0.35, gmin=0.05), cash_bond)
+              if tilt:
+                  pesi = tilt_oro_spx(pesi, dates, Rg, fxr, ff, px)
+              R = costruisci(dates, Re, Rb, Rg, fxr, mercati=MERCATI_PTF)
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          old = '''    leva_serie, leva = leva_con_rimbalzo(r0, Lb)
+              leva_serie = 1.0 + ALFA_LEVA * (np.asarray(leva_serie, float) - 1.0)
+              leva = 1.0 + ALFA_LEVA * (float(leva) - 1.0)
+              CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
+          '''
+          new = '''    leva_serie, leva = leva_con_rimbalzo(r0, Lb)
+              leva_serie = 1.0 + alfa * (np.asarray(leva_serie, float) - 1.0)
+              leva = 1.0 + alfa * (float(leva) - 1.0)
+              CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          old = '''def stampa_segnali(dates, S, Re_raw, Rb, Rg_raw, y_eur):
+          '''
+          new = '''def scelta_switch(dates, rA, rB, mesi=SWITCH_MESI, soglia=SWITCH_SOGLIA):
+              """Variante scelta per ogni riga dei pesi (la riga t vale per il mese da t a t+1):
+              'A' = tilt 50% + leva ridotta, 'B' = nessun tilt + leva piena. Guarda i rendimenti
+              cumulati degli ultimi `mesi` mesi chiusi prima della riga: sceglie chi ha reso di piu';
+              se uno dei due ha sottoperformato l'altro per piu' di `soglia` (punti pct), sceglie il
+              peggiore. Le righe senza storia sufficiente (le prime `mesi`) restano 'A'. Nessun
+              look-ahead: per la riga t usa solo mesi chiusi prima del mese a cui la riga si applica."""
+              nd = dates[1:]
+              a = pd.Series(np.asarray(rA, float), index=nd)
+              b = pd.Series(np.asarray(rB, float), index=nd)
+              f = lambda s: s.rolling(mesi).apply(lambda x: np.prod(1.0 + x) - 1.0, raw=True)
+              a_m, b_m = f(a), f(b)
+              better = np.where(a_m >= b_m, 'A', 'B')
+              worse = np.where(a_m >= b_m, 'B', 'A')
+              gap = (a_m - b_m).abs()
+              dec = pd.Series(np.where(gap.notna() & (gap > soglia), worse, better), index=nd, dtype=object)
+              dec[gap.isna()] = None
+              out = np.full(len(dates), 'A', dtype=object)
+              for t in range(1, len(dates)):
+                  v = dec.iloc[t - 1]
+                  if v in ('A', 'B'):
+                      out[t] = v
+              return out, a_m, b_m
+
+
+          def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
+              """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
+              soli dati contenuti in `dates`. La produzione sceglie ogni mese fra due varianti:
+              A = tilt 50% oro/SPX + leva ridotta x ALFA_LEVA, B = nessun tilt + leva piena,
+              secondo scelta_switch(): miglior rendimento negli ultimi SWITCH_MESI mesi chiusi, ma se
+              lo scarto supera SWITCH_SOGLIA si sceglie il peggiore. Le righe delle due varianti sono
+              unite mese per mese; tutte le altre regole restano quelle di sempre. Chiamata su una
+              serie troncata restituisce esattamente i pesi che la strategia avrebbe avuto a quel
+              mese: e' cio' che verifica verifica_portafoglio. Non stampa nulla."""
+              SA = _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, True, ALFA_LEVA)
+              SB = _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, False, 1.0)
+              rA = (np.asarray(SA["r0"], float)
+                    + (np.asarray(SA["leva_serie"], float) - 1.0) * np.asarray(SA["Lb"], float))
+              rB = (np.asarray(SB["r0"], float)
+                    + (np.asarray(SB["leva_serie"], float) - 1.0) * np.asarray(SB["Lb"], float))
+              scelta, a_m, b_m = scelta_switch(dates, rA, rB)
+              n = len(dates)
+              mA = scelta == 'A'
+              S = {}
+              for k, v in SA.items():
+                  vb = SB.get(k)
+                  if isinstance(v, np.ndarray) and isinstance(vb, np.ndarray) and v.shape == vb.shape:
+                      if v.ndim == 1 and len(v) == n:
+                          v = np.where(mA, v, vb)
+                      elif v.ndim == 1 and len(v) == n - 1:
+                          v = np.where(mA[:-1], v, vb)
+                      elif v.ndim == 2 and len(v) == n:
+                          v = np.where(mA[:, None], v, vb)
+                      S[k] = v
+                  elif (isinstance(v, pd.Series) and isinstance(vb, pd.Series)
+                        and len(v) == n and len(vb) == n):
+                      w = v.copy()
+                      w.iloc[:] = np.where(mA, v.to_numpy(), vb.to_numpy())
+                      S[k] = w
+                  else:
+                      S[k] = v
+              S["leva"] = float(SB["leva"] if scelta[-1] == 'B' else SA["leva"])
+              S["CAP"] = SB["CAP"] if scelta[-1] == 'B' else SA["CAP"]
+              S["scelta_switch"] = scelta
+              S["rend_A"], S["rend_B"] = rA, rB
+              S["rend_14m_A"], S["rend_14m_B"] = a_m, b_m
+              return S
+
+
+          def stampa_segnali(dates, S, Re_raw, Rb, Rg_raw, y_eur):
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          old = '''    print(f"\\noverlay Bollinger: esposizione {100 * e:.0f}% | tetto leva (target DD "
+                    f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x -> {1 + ALFA_LEVA * (CAP - 1):.2f}x con la "
+                    f"scala x{ALFA_LEVA:.2f} | leva in vigore {leva:.2f}x")
+          '''
+          new = '''    variante_dopo = ('A (tilt 50% + leva x ' + format(ALFA_LEVA, '.2f') + ')'
+                               if S["scelta_switch"][-1] == 'A' else 'B (nessun tilt + leva piena)')
+              print(f"\\noverlay Bollinger: esposizione {100 * e:.0f}% | tetto leva (target DD "
+                    f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x | variante del mese dopo: {variante_dopo} "
+                    f"| leva in vigore {leva:.2f}x")
+          '''
+          assert s.count(old) == 1
+          s = s.replace(old, new, 1)
+
+          p.write_text(s, encoding="utf-8")
+          print("portafoglio_trend.py aggiornato (switch 14 mesi / 10%)")
+          PY
+
+      - name: Ricalcola target e grafici
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import pandas as pd
+          import aggiorna
+
+          L = pd.Timestamp("2026-11-30")
+          res, grafici = aggiorna.calcola_target(L)
+          docs = Path("docs")
+          (docs / "risultati.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+          if grafici is not None:
+              grafico, settimanale = grafici
+              (docs / "grafico.json").write_text(json.dumps(grafico, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+              (docs / "settimanale.json").write_text(json.dumps(settimanale, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print("target", res["target_per"], "leva", res["leva"], "grafici", grafici is not None)
+          PY
+
+      - name: Ricalcola storico 12 mesi con il modello nuovo
+        run: |
+          python3 - <<'PY'
+          import json, shutil, subprocess, sys, tempfile
+          from pathlib import Path
+          import pandas as pd
+
+          root = Path.cwd()
+          mesi = pd.date_range("2025-12-31", "2026-11-30", freq="ME")
+          out = []
+
+
+          def tronca(paths, L):
+              ym_cut = L.strftime("%Y%m")
+              for p in paths:
+                  lines = p.read_text(encoding="latin-1").splitlines(keepends=True)
+                  if not lines:
+                      continue
+                  if p.name in ("french_ff.csv", "french_12_industry.csv"):
+                      kept = []
+                      for ln in lines:
+                          tok = ln.split(",")[0].strip()
+                          if len(tok) == 6 and tok.isdigit():
+                              if tok <= ym_cut:
+                                  kept.append(ln)
+                          else:
+                              kept.append(ln)
+                      p.write_text("".join(kept), encoding="latin-1")
+                  else:
+                      kept = [lines[0]]
+                      for ln in lines[1:]:
+                          if not ln.strip():
+                              continue
+                          tok = ln.split(",")[0].strip().strip('"')
+                          dt = pd.to_datetime(tok, errors="coerce")
+                          if pd.notna(dt) and dt <= L:
+                              kept.append(ln)
+                      p.write_text("".join(kept), encoding="utf-8")
+
+
+          all_files = [p for d in ("cache", "dati_lunghi", "data")
+                       for p in sorted((root / d).rglob("*")) if p.is_file()]
+          for L in mesi:
+              tmp = Path(tempfile.mkdtemp())
+              for item in root.iterdir():
+                  if item.name in (".git", "docs", "__pycache__", ".github"):
+                      continue
+                  if item.is_dir():
+                      shutil.copytree(item, tmp / item.name)
+                  else:
+                      shutil.copy2(item, tmp / item.name)
+              (tmp / "docs").mkdir()
+              tronca([tmp / p.relative_to(root) for p in all_files], L)
+              code = f"""
+          import sys, json
+          sys.path.insert(0, '.')
+          import pandas as pd
+          import aggiorna
+          aggiorna.calcola_grafici = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('skip'))
+          res, g = aggiorna.calcola_target(pd.Timestamp('{L:%Y-%m-%d}'))
+          print('JSON:' + json.dumps({{k: res[k] for k in ('dati_fino_al','target_per','leva','quota_trend_pct','overlay_pct','posizioni')}}))
+          """
+              r = subprocess.run([sys.executable, "-c", code], cwd=tmp, capture_output=True, text=True)
+              right = [x for x in r.stdout.splitlines() if x.startswith("JSON:")]
+              if not right:
+                  raise SystemExit(f"errore storico {L:%Y-%m-%d}: {r.stdout[-300:]} {r.stderr[-500:]}")
+              out.append(json.loads(right[0][5:]))
+              shutil.rmtree(tmp)
+              print(L.strftime("%Y-%m-%d"), out[-1]["target_per"], "leva", out[-1]["leva"])
+          Path("docs/storico.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("scritto docs/storico.json:", len(out), "mesi")
+          PY
+
+      - name: Salva le modifiche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add portafoglio_trend.py docs/risultati.json docs/grafico.json docs/settimanale.json docs/storico.json
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Produzione: switch 14 mesi fra tilt 50% + leva x 0,65 e no tilt + leva piena"
+            git push
+          fi
