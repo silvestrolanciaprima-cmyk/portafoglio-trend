@@ -71,6 +71,10 @@ SOGLIA_DD_SLEEVE = 0.05
 CAP_MAX = 2.50   # tetto di leva gia' approvato: il target 30% ora darebbe 2,6x
 # leva effettiva = 1 + ALFA_LEVA * (leva - 1): riduce la leva sopra 1x (tilt 50% + leva x 0,65)
 ALFA_LEVA = 0.65
+# switch fra le due varianti di produzione, deciso ogni mese con i rendimenti chiusi:
+# A = tilt 50% oro/SPX + leva ridotta (x ALFA_LEVA), B = nessun tilt + leva piena (x 1)
+SWITCH_MESI = 14
+SWITCH_SOGLIA = 0.10
 # regola "dopo il rimbalzo": leva 2,70x per 6/12/24 mesi dopo un rimbalzo da almeno -10%,
 # durata scelta dal drawdown assoluto; stop a -10% dal drawdown locale di regime
 LEVA_RIMBALZO = 2.70
@@ -675,11 +679,10 @@ def tilt_oro_spx(pesi, dates, Rg, fxr, ff, px):
     return p
 
 
-def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
-    """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
-    soli dati contenuti in `dates`. Chiamata su una serie troncata restituisce esattamente i
-    pesi che la strategia avrebbe avuto a quel mese: e' cio' che verifica verifica_portafoglio.
-    Non stampa nulla (le stampe stanno in stampa_segnali)."""
+def _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, tilt=True, alfa=ALFA_LEVA):
+    """Segnali e pesi di una singola variante: tilt=True aggiunge il tilt 50% oro/SPX,
+    alfa scala la leva (1 + alfa * (leva - 1)). Usata da segnali_di_produzione per
+    calcolare le due varianti A e B sulla stessa storia, senza look-ahead."""
     nd = dates[1:]
     real_raw = o.tasso_reale(dates)
     # il CPI del mese in corso non esiste ancora: l'ultimo reale noto vale per il mese dopo
@@ -687,7 +690,8 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     cash_bond = y_eur.to_numpy() < o.SOGLIA_BOND
     pesi = o.bond_nei_rischi(o.pesi_reattivi(real, k_eq=0.07, eq_min=0.35, slope=0.07,
                                              gmax=0.35, gmin=0.05), cash_bond)
-    pesi = tilt_oro_spx(pesi, dates, Rg, fxr, ff, px)
+    if tilt:
+        pesi = tilt_oro_spx(pesi, dates, Rg, fxr, ff, px)
     R = costruisci(dates, Re, Rb, Rg, fxr, mercati=MERCATI_PTF)
     # serie storica del sleeve (regola bond inclusa) e pesi gamba per gamba: i pesi
     # servono alla regola dell'1%, che spalma le gambe piccole sulle altre
@@ -762,8 +766,8 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     # la seconda uscita e' quella del mese successivo all'ultimo rendimento disponibile
     # (quella che si usa per operare)
     leva_serie, leva = leva_con_rimbalzo(r0, Lb)
-    leva_serie = 1.0 + ALFA_LEVA * (np.asarray(leva_serie, float) - 1.0)
-    leva = 1.0 + ALFA_LEVA * (float(leva) - 1.0)
+    leva_serie = 1.0 + alfa * (np.asarray(leva_serie, float) - 1.0)
+    leva = 1.0 + alfa * (float(leva) - 1.0)
     CAP, _ = cap_target(r0, Lb, nd, TARGET_CAP)              # solo per le stampe
     CAP = min(CAP, CAP_MAX)
     return dict(real_raw=real_raw, real=real, cash_bond=cash_bond, pesi=pesi, q=q_serie, R=R, Rs=Rs,
@@ -775,6 +779,75 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
                 w_btc_leg=w_btc_leg, w_eth_leg=w_eth_leg,
                 r0=r0, Lb=Lb, e0=e0, a0=a0, b0=b0, g0=g0, a1=a1, r0_b=r0_b, Lb_b=Lb_b,
                 leva=leva, leva_serie=leva_serie, CAP=CAP)
+
+
+def scelta_switch(dates, rA, rB, mesi=SWITCH_MESI, soglia=SWITCH_SOGLIA):
+    """Variante scelta per ogni riga dei pesi (la riga t vale per il mese da t a t+1):
+    'A' = tilt 50% + leva ridotta, 'B' = nessun tilt + leva piena. Guarda i rendimenti
+    cumulati degli ultimi `mesi` mesi chiusi prima della riga: sceglie chi ha reso di piu';
+    se uno dei due ha sottoperformato l'altro per piu' di `soglia` (punti pct), sceglie il
+    peggiore. Le righe senza storia sufficiente (le prime `mesi`) restano 'A'. Nessun
+    look-ahead: per la riga t usa solo mesi chiusi prima del mese a cui la riga si applica."""
+    nd = dates[1:]
+    a = pd.Series(np.asarray(rA, float), index=nd)
+    b = pd.Series(np.asarray(rB, float), index=nd)
+    f = lambda s: s.rolling(mesi).apply(lambda x: np.prod(1.0 + x) - 1.0, raw=True)
+    a_m, b_m = f(a), f(b)
+    better = np.where(a_m >= b_m, 'A', 'B')
+    worse = np.where(a_m >= b_m, 'B', 'A')
+    gap = (a_m - b_m).abs()
+    dec = pd.Series(np.where(gap.notna() & (gap > soglia), worse, better), index=nd, dtype=object)
+    dec[gap.isna()] = None
+    out = np.full(len(dates), 'A', dtype=object)
+    for t in range(1, len(dates)):
+        v = dec.iloc[t - 1]
+        if v in ('A', 'B'):
+            out[t] = v
+    return out, a_m, b_m
+
+
+def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
+    """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
+    soli dati contenuti in `dates`. La produzione sceglie ogni mese fra due varianti:
+    A = tilt 50% oro/SPX + leva ridotta x ALFA_LEVA, B = nessun tilt + leva piena,
+    secondo scelta_switch(): miglior rendimento negli ultimi SWITCH_MESI mesi chiusi, ma se
+    lo scarto supera SWITCH_SOGLIA si sceglie il peggiore. Le righe delle due varianti sono
+    unite mese per mese; tutte le altre regole restano quelle di sempre. Chiamata su una
+    serie troncata restituisce esattamente i pesi che la strategia avrebbe avuto a quel
+    mese: e' cio' che verifica verifica_portafoglio. Non stampa nulla."""
+    SA = _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, True, ALFA_LEVA)
+    SB = _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, False, 1.0)
+    rA = (np.asarray(SA["r0"], float)
+          + (np.asarray(SA["leva_serie"], float) - 1.0) * np.asarray(SA["Lb"], float))
+    rB = (np.asarray(SB["r0"], float)
+          + (np.asarray(SB["leva_serie"], float) - 1.0) * np.asarray(SB["Lb"], float))
+    scelta, a_m, b_m = scelta_switch(dates, rA, rB)
+    n = len(dates)
+    mA = scelta == 'A'
+    S = {}
+    for k, v in SA.items():
+        vb = SB.get(k)
+        if isinstance(v, np.ndarray) and isinstance(vb, np.ndarray) and v.shape == vb.shape:
+            if v.ndim == 1 and len(v) == n:
+                v = np.where(mA, v, vb)
+            elif v.ndim == 1 and len(v) == n - 1:
+                v = np.where(mA[:-1], v, vb)
+            elif v.ndim == 2 and len(v) == n:
+                v = np.where(mA[:, None], v, vb)
+            S[k] = v
+        elif (isinstance(v, pd.Series) and isinstance(vb, pd.Series)
+              and len(v) == n and len(vb) == n):
+            w = v.copy()
+            w.iloc[:] = np.where(mA, v.to_numpy(), vb.to_numpy())
+            S[k] = w
+        else:
+            S[k] = v
+    S["leva"] = float(SB["leva"] if scelta[-1] == 'B' else SA["leva"])
+    S["CAP"] = SB["CAP"] if scelta[-1] == 'B' else SA["CAP"]
+    S["scelta_switch"] = scelta
+    S["rend_A"], S["rend_B"] = rA, rB
+    S["rend_14m_A"], S["rend_14m_B"] = a_m, b_m
+    return S
 
 
 def stampa_segnali(dates, S, Re_raw, Rb, Rg_raw, y_eur):
@@ -903,9 +976,11 @@ def main():
     bo = b0[-1]
     or_ = g0[-1] * leva
     trend_cap = q
+    variante_dopo = ('A (tilt 50% + leva x ' + format(ALFA_LEVA, '.2f') + ')'
+                     if S["scelta_switch"][-1] == 'A' else 'B (nessun tilt + leva piena)')
     print(f"\noverlay Bollinger: esposizione {100 * e:.0f}% | tetto leva (target DD "
-          f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x -> {1 + ALFA_LEVA * (CAP - 1):.2f}x con la "
-          f"scala x{ALFA_LEVA:.2f} | leva in vigore {leva:.2f}x")
+          f"{100 * TARGET_CAP:.0f}%) {CAP:.1f}x | variante del mese dopo: {variante_dopo} "
+          f"| leva in vigore {leva:.2f}x")
     mese_dopo = MESI_IT[dates[-1].month % 12] + f" {dates[-1].year + (dates[-1].month == 12)}"
     print(f"\nsegnali e pesi calcolati sui dati chiusi al {dates[-1]:%d/%m/%Y} "
           f"(regola t-1: nessun dato del mese in corso)")
