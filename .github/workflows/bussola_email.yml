@@ -32,7 +32,6 @@ jobs:
           grep -q "caricaRendCorrenti" docs/index.html
           grep -q "semaforoTurbo" docs/turbo.js
           test -f notifiche.py
-          test -f .github/workflows/avvisi.yml
           python3 -m py_compile aggiorna.py notifiche.py
           node --check docs/turbo.js
           echo "patch applicata"
@@ -45,7 +44,8 @@ jobs:
 
       - name: Salva le modifiche
         run: |
-          git rm -q .b64_p1 .b64_p2 .b64_p3 .b64_p4 .b64_p5 .github/workflows/bussola_email.yml
+          git checkout -- .github/workflows/aggiorna.yml
+          rm -f .github/workflows/avvisi.yml .b64_p1 .b64_p2 .b64_p3 .b64_p4 .b64_p5
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
