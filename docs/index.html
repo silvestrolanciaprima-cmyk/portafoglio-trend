@@ -134,6 +134,38 @@
     <div class="note" id="piano-nota" style="margin-top:8px"></div>
   </div>
 
+  <div class="card" id="anteprima-card" hidden>
+    <div class="chart-head">
+      <div>
+        <div class="k">Prossimo mese · anteprima</div>
+        <div class="v" id="ant-titolo">Cosa comprare</div>
+      </div>
+      <div class="big" id="ant-leva"></div>
+    </div>
+    <div class="note" id="ant-nota-stima" style="margin-bottom:8px"></div>
+    <div class="grid" style="margin-bottom:10px">
+      <div><div class="k">Mese target</div><div class="v" id="ant-target"></div></div>
+      <div><div class="k">Leva modello</div><div class="v" id="ant-leva-modello"></div></div>
+      <div><div class="k">Overlay</div><div class="v" id="ant-overlay"></div></div>
+      <div><div class="k">Quota trend</div><div class="v" id="ant-quota"></div></div>
+      <div><div class="k">Bond</div><div class="v" id="ant-bond"></div></div>
+      <div><div class="k">Stile azioni</div><div class="v" id="ant-stile"></div></div>
+    </div>
+    <table>
+      <thead><tr><th>Voce</th><th>% NAV</th><th>Valore sul NAV</th></tr></thead>
+      <tbody id="ant-corpo"></tbody>
+    </table>
+    <div class="note" id="ant-riepilogo" style="margin-top:10px"></div>
+    <div class="err" id="ant-avvisi" hidden style="margin-bottom:8px"></div>
+    <div class="piano-wrap" style="margin-top:6px">
+      <table class="piano">
+        <thead><tr><th>Voce</th><th>Importo (€)</th><th>Esposizione (€)</th><th>Strumento</th><th>ISIN</th><th>Ticker</th><th>Tipo</th></tr></thead>
+        <tbody id="ant-piano-corpo"></tbody>
+      </table>
+    </div>
+    <div class="note" id="ant-piano-nota" style="margin-top:8px"></div>
+  </div>
+
   <div class="card" id="storico-card" hidden>
     <div class="chart-head">
       <div>
@@ -245,11 +277,15 @@ const STRUMENTI = {
 };
 
 let ultimoDati = null;
+let anteprimaDati = null;
 let storicoMesi = [];
 let rendDati = null, rendUltimo = null, rendMese = null;
 const IDS_STORICO = { card: "storico-card", corpo: "storico-corpo", leva: "storico-leva",
   riepilogo: "storico-riepilogo", avvisi: "storico-avvisi", titolo: "storico-titolo",
   nota: "storico-nota" };
+const IDS_ANT = { card: "anteprima-card", corpo: "ant-piano-corpo", leva: "ant-leva",
+  riepilogo: "ant-riepilogo", avvisi: "ant-avvisi", titolo: "ant-titolo",
+  nota: "ant-piano-nota" };
 
 function leggiNumero(id, def) {
   const v = document.getElementById(id).valueAsNumber;
@@ -279,10 +315,14 @@ function aggiornaImporto() {
   document.getElementById("nav-nota").textContent =
     "NAV = totale disponibile − prestito = " + eur(nav) + " €";
   document.getElementById("intestazione-valore").textContent = "Valore su NAV " + eur(nav) + " €";
-  for (const tr of document.getElementById("corpo").children) {
-    tr.children[2].textContent = eur(nav * Number(tr.dataset.peso) / 100);
+  for (const id of ["corpo", "ant-corpo"]) {
+    for (const tr of document.getElementById(id).children) {
+      tr.children[2].textContent = eur(nav * Number(tr.dataset.peso) / 100);
+    }
   }
   if (ultimoDati) aggiornaPianoTurbo(ultimoDati);
+  if (anteprimaDati) aggiornaPiano(anteprimaDati,
+    Object.assign({}, IDS_ANT, { titoloTesto: "Cosa comprare · " + anteprimaDati.target_per + " (stima)" }));
   if (storicoMesi.length) mostraMeseStorico();
 }
 
@@ -572,6 +612,43 @@ async function caricaStorico() {
   } catch (e) {}
 }
 document.getElementById("mese-storico").addEventListener("change", mostraMeseStorico);
+
+async function caricaAnteprima() {
+  const card = document.getElementById("anteprima-card");
+  try {
+    const r = await fetch("anteprima.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error("anteprima.json non trovato (" + r.status + ")");
+    const d = await r.json();
+    document.getElementById("ant-target").textContent = d.target_per;
+    document.getElementById("ant-leva-modello").textContent = fmt(d.leva) + "×";
+    document.getElementById("ant-overlay").textContent = fmt(d.overlay_pct, 0) + "%";
+    document.getElementById("ant-quota").textContent = fmt(d.quota_trend_pct, 0) + "%";
+    document.getElementById("ant-bond").textContent = d.bond_investito ? "investito" : "in cash";
+    document.getElementById("ant-stile").textContent =
+      "value " + fmt(d.value_pct, 0) + "% / growth " + fmt(d.growth_pct, 0) + "%";
+    const corpo = document.getElementById("ant-corpo");
+    corpo.innerHTML = "";
+    for (const p of d.posizioni) {
+      const tr = document.createElement("tr");
+      if (p.voce === "cash / prestito") tr.className = "total";
+      tr.dataset.peso = p.peso_pct;
+      tr.innerHTML = "<td></td><td></td><td></td>";
+      tr.children[0].textContent = p.voce;
+      tr.children[1].textContent = fmt(p.peso_pct) + "%";
+      corpo.appendChild(tr);
+    }
+    document.getElementById("ant-nota-stima").textContent =
+      "Stima per " + d.target_per + ": il mese in corso è trattato come se fosse già chiuso, " +
+      "con i prezzi di mercato fino al " + fmtData(d.dati_fino_al) +
+      " (ultimi dati chiusi al " + fmtData(d.mese_chiuso_al) + "). " +
+      "Il target ufficiale si calcola a fine mese e può cambiare.";
+    anteprimaDati = d;
+    aggiornaImporto();
+  } catch (e) {
+    anteprimaDati = null;
+    card.hidden = true;
+  }
+}
 
 function bollinger(vals, period, k) {
   const n = vals.length;
@@ -998,13 +1075,14 @@ btnAggiorna.addEventListener("click", async () => {
   const testo = btnAggiorna.textContent;
   btnAggiorna.textContent = "Aggiornamento…";
   try {
-    await Promise.all([carica(), caricaStorico(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
+    await Promise.all([carica(), caricaStorico(), caricaAnteprima(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
   } finally {
     btnAggiorna.disabled = false;
     btnAggiorna.textContent = testo;
   }
 });
 carica();
+caricaAnteprima();
 </script>
 <script src="turbo.js"></script>
 </body>

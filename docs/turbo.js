@@ -193,7 +193,8 @@ function aggiornaPiano(d, ids = {}) {
   box.hidden = avvisi.length === 0;
 
   const stile = p.tValue > 0 && p.tGrowth > 0 ? "value + growth" : (p.tGrowth > 0 ? "growth" : "value");
-  document.getElementById(id("titolo", "piano-titolo")).textContent = "Cosa comprare · regime " + stile;
+  document.getElementById(id("titolo", "piano-titolo")).textContent =
+    ids.titoloTesto || ("Cosa comprare · regime " + stile);
   document.getElementById(id("nota", "piano-nota")).innerHTML =
     "Turbo Vontobel a scadenza + ETF/ETC a leva 1. " +
     "Value: Russell 2000 1x + turbo sul Dow Jones; growth: S&P 500 1x + turbo sul Nasdaq 100; " +

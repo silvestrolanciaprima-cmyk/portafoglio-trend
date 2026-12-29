@@ -4,7 +4,9 @@
 aggiorna.py
 ===========
 Aggiorna i dati all'ultimo mese chiuso, ricalcola i segnali del portafoglio e scrive
-docs/risultati.json con il target del mese successivo.
+docs/risultati.json con il target del mese successivo. Scrive anche docs/anteprima.json:
+il target del mese dopo quello in corso, stimato con i prezzi del mese in corso fino
+all'ultimo giorno disponibile.
 
 Uso:
   python aggiorna.py              # aggiorna i dati e calcola il target
@@ -23,7 +25,9 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -40,6 +44,7 @@ STORICO = DOCS / "storico.json"
 GRAFICO = DOCS / "grafico.json"
 SETTIMANALE = DOCS / "settimanale.json"
 RENDIMENTI = DOCS / "rendimenti.json"
+ANTEPRIMA = DOCS / "anteprima.json"
 
 # rendimenti mensili degli strumenti del piano: ETF/ETC in euro dai prezzi di mercato
 REND_TICKER = {
@@ -447,13 +452,11 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     return grafico, settimanale
 
 
-def calcola_target(L: pd.Timestamp):
+def _assembla_target(L: pd.Timestamp, dates, Rb, fxr, y_eur, S):
+    """Dizionario del target del mese dopo L dai segnali S gia' calcolati (le ultime righe
+    di S sono i dati chiusi a L). Restituisce anche W_legs (sleeve) e seg_be (BTC/ETH)."""
     import portafoglio_trend as pt
 
-    dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px = pt.carica_tutto()
-    if dates[-1] != L:
-        raise RuntimeError(f"i dati arrivano al {dates[-1]:%Y-%m-%d}, atteso {L:%Y-%m-%d}")
-    S = pt.segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px)
     leva = float(S["leva"])
 
     # dose BTC/ETH fresca: segnale dell'ultimo mese chiuso, con lo stesso Re usato da
@@ -557,6 +560,17 @@ def calcola_target(L: pd.Timestamp):
         "dose_btc_pct": round(100 * dose_btc, 0),
     }
     W_legs, _ = pt.spalma_sleeve(pt.tsmom(S["R"])[1], S["q"])
+    return out, W_legs, seg_be
+
+
+def calcola_target(L: pd.Timestamp):
+    import portafoglio_trend as pt
+
+    dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px = pt.carica_tutto()
+    if dates[-1] != L:
+        raise RuntimeError(f"i dati arrivano al {dates[-1]:%Y-%m-%d}, atteso {L:%Y-%m-%d}")
+    S = pt.segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px)
+    out, W_legs, seg_be = _assembla_target(L, dates, Rb, fxr, y_eur, S)
     try:
         grafici = calcola_grafici(L, dates, rf, S, seg_be, W_legs)
     except Exception as e:
@@ -686,6 +700,191 @@ def calcola_rendimenti(L: pd.Timestamp):
     return out
 
 
+# ---------------------------------------------------------------------------
+# Anteprima del target del mese successivo: tratta il mese in corso come se fosse
+# gia' chiuso, con i prezzi giornalieri fino all'ultimo giorno disponibile. I file
+# mensili vengono estesi solo per il calcolo e poi sempre ripristinati.
+# ---------------------------------------------------------------------------
+PREZZI_ETF = {
+    "cache/etf_reali.csv": ["GLD", "IVE", "IVW", "IWB", "IWD", "IWF", "SPY"],
+    "cache/etf_settori.csv": ["SPY", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU",
+                              "XLV", "XLY"],
+    "cache/brk_spy_value.csv": ["BRK-B", "IVE", "IWD", "SPY"],
+}
+PREZZI_SINGOLI = (
+    ("cache/bitcoin.csv", "BTC", "BTC-USD"),
+    ("cache/ethereum.csv", "ETH", "ETH-USD"),
+    ("dati_lunghi/em710.csv", "em710", "EM710.MI"),
+)
+PREZZI_FUTURES = (
+    ("dati_lunghi/gold_lbma_monthly.csv", "Price", "GC=F"),
+    ("dati_lunghi/silver_monthly.csv", "Price", "SI=F"),
+    ("dati_lunghi/softs_monthly.csv", "cocoa", "CC=F"),
+    ("dati_lunghi/softs_monthly.csv", "sugar", "SB=F"),
+    ("dati_lunghi/softs_monthly.csv", "coffee", "KC=F"),
+    ("dati_lunghi/comm_monthly.csv", "copper", "HG=F"),
+    ("dati_lunghi/comm_monthly.csv", "palladium", "PA=F"),
+    ("dati_lunghi/comm_monthly.csv", "oil", "CL=F"),
+    ("dati_lunghi/comm_monthly.csv", "soybeans", "ZS=F"),
+)
+TICKER_ANTEPRIMA = sorted(
+    {tk for cols in PREZZI_ETF.values() for tk in cols}
+    | {tk for _, _, tk in PREZZI_SINGOLI} | {tk for _, _, tk in PREZZI_FUTURES}
+    | {"EURUSD=X", "^TNX"})
+
+
+def _leggi_mensile(path):
+    with open(path, encoding="utf-8") as fh:
+        testa = fh.readline().strip().split(",")[0]
+    px = pd.read_csv(path, index_col=0, parse_dates=True)
+    px.index = px.index + pd.offsets.MonthEnd(0)
+    px.index.name = testa if testa else None
+    return px
+
+
+def _ultimo_prezzo(cl, tk, fino):
+    if tk not in cl.columns:
+        return None
+    s = cl[tk].dropna()
+    s = s[s.index <= fino]
+    return float(s.iloc[-1]) if len(s) else None
+
+
+def _estendi_mese_corrente(L, E, cl, D):
+    """Aggiunge ai file mensili la riga parziale E (fine del mese in corso): ogni serie
+    viene riscalata col rendimento del suo prezzo giornaliero da L a D. Se il prezzo
+    giornaliero di un ticker manca, la serie resta ferma al valore di L."""
+    def rapporto(tk):
+        p_d = _ultimo_prezzo(cl, tk, D)
+        p_l = _ultimo_prezzo(cl, tk, L)
+        if p_d is None or p_l is None or p_l == 0:
+            print(f"  {tk}: prezzi mancanti, resta il valore di fine mese")
+            return 1.0
+        return p_d / p_l
+
+    def salva(px, path, fmt=None):
+        out = px.copy()
+        if fmt:
+            out.index = out.index.strftime(fmt)
+        out.to_csv(path)
+
+    for path, cols in PREZZI_ETF.items():
+        px = _leggi_mensile(path)
+        for col in sorted(set(cols)):
+            px.loc[E, col] = float(px.loc[L, col]) * rapporto(col)
+        salva(px, path)
+    for path, col, tk in PREZZI_SINGOLI:
+        px = _leggi_mensile(path)
+        px.loc[E, col] = float(px.loc[L, col]) * rapporto(tk)
+        salva(px, path)
+    per_file = {}
+    for path, col, tk in PREZZI_FUTURES:
+        per_file.setdefault(path, []).append((col, tk))
+    for path, cols in per_file.items():
+        px = _leggi_mensile(path)
+        for col, tk in cols:
+            px.loc[E, col] = float(px.loc[L, col]) * rapporto(tk)
+        salva(px, path, "%Y-%m" if "gold_lbma" in path else None)
+    px = _leggi_mensile("cache/fx_monthly.csv")
+    col = px.columns[0]
+    px.loc[E, col] = float(px.loc[L, col]) * rapporto("EURUSD=X")
+    salva(px, "cache/fx_monthly.csv")
+    px = _leggi_mensile("dati_lunghi/ust10y_monthly.csv")
+    tnx = _ultimo_prezzo(cl, "^TNX", D)
+    px.loc[E, px.columns[0]] = ((tnx / 10.0 if tnx > 20 else tnx) / 100.0
+                                 if tnx is not None else float(px.loc[L, px.columns[0]]))
+    salva(px, "dati_lunghi/ust10y_monthly.csv")
+
+
+def _scarica_prezzi_anteprima(L, ieri):
+    """Chiusure giornaliere dei ticker dell'anteprima dall'ultimo mese chiuso a ieri.
+    Ritenta da solo i ticker che il download unico non ha restituito."""
+    inizio = (L - pd.Timedelta(days=12)).strftime("%Y-%m-%d")
+    fine = (ieri + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    cl = scarica_yf(TICKER_ANTEPRIMA, inizio, fine)
+    cl = cl[cl.index <= ieri]
+    for tk in TICKER_ANTEPRIMA:
+        if tk in cl.columns and cl[tk].notna().any():
+            continue
+        for _ in range(2):
+            try:
+                d = scarica_yf([tk], inizio, fine)
+                d = d[d.index <= ieri]
+                if len(d) and d.iloc[:, 0].notna().any():
+                    cl[tk] = d.iloc[:, 0]
+                    break
+            except Exception:
+                pass
+    return cl
+
+
+def _spazio_temporaneo(fonti):
+    """Cartella temporanea con i dati del repo: copie dei file mensili da estendere,
+    collegamenti a tutti gli altri. Cosi' l'estensione del mese in corso non tocca i file
+    veri del repo."""
+    tmp = Path(tempfile.mkdtemp(prefix="pt_anteprima_"))
+    fonti = set(fonti)
+    for voce in os.listdir(ROOT):
+        src = ROOT / voce
+        if src.is_dir():
+            if voce not in ("cache", "dati_lunghi", "data"):
+                continue
+            (tmp / voce).mkdir()
+            for f in src.iterdir():
+                if not f.is_file():
+                    continue
+                rel = f"{voce}/{f.name}"
+                if rel in fonti:
+                    shutil.copy2(f, tmp / voce / f.name)
+                else:
+                    os.symlink(f, tmp / voce / f.name)
+        elif src.is_file():
+            os.symlink(src, tmp / voce)
+    return tmp
+
+
+def calcola_anteprima(L: pd.Timestamp):
+    """Anteprima del target del mese dopo quello in corso: tratta il mese in corso come se
+    fosse gia' chiuso, con i prezzi giornalieri fino all'ultimo giorno disponibile (di
+    solito ieri). Restituisce None se il mese in corso non ha ancora prezzi. I file
+    mensili sono estesi solo in una cartella temporanea, mai in quella del repo."""
+    import portafoglio_trend as pt
+
+    oggi = pd.Timestamp.today().normalize()
+    E = (L + pd.offsets.MonthEnd(1)).normalize()          # fine del mese in corso
+    ieri = oggi - pd.Timedelta(days=1)
+    cl = _scarica_prezzi_anteprima(L, ieri)
+    mancanti = [t for t in TICKER_ANTEPRIMA
+                if t not in cl.columns or not cl[t].notna().any()]
+    if mancanti:
+        print("  ATTENZIONE: nessun prezzo giornaliero per " + ", ".join(mancanti))
+    cl = cl.dropna(how="all")
+    if len(cl) == 0:
+        raise RuntimeError("nessun prezzo giornaliero recente")
+    D = pd.Timestamp(cl.index.max()).normalize()
+    if D <= L:
+        return None
+
+    tmp = _spazio_temporaneo(pt.FONTI_DATI)
+    cwd0 = os.getcwd()
+    try:
+        os.chdir(tmp)
+        _estendi_mese_corrente(L, E, cl, D)
+        dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px = pt.carica_tutto()
+        if dates[-1] != E:
+            raise RuntimeError(f"dati estesi al {dates[-1]:%Y-%m-%d}, atteso {E:%Y-%m-%d}")
+        S = pt.segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px)
+        out, _W, _sb = _assembla_target(E, dates, Rb, fxr, y_eur, S)
+    finally:
+        os.chdir(cwd0)
+        shutil.rmtree(tmp, ignore_errors=True)
+    out["dati_fino_al"] = D.strftime("%Y-%m-%d")
+    out["mese_chiuso_al"] = L.strftime("%Y-%m-%d")
+    out["stima"] = True
+    out["aggiornato_il"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out
+
+
 def salva_storico(res: dict):
     storico = []
     if STORICO.exists():
@@ -741,6 +940,26 @@ def main():
         print(f"rendimenti: {len(rend['mesi'])} mesi, ultimo giorno {rend['ultimo_giorno']}")
     except Exception as e:
         print(f"ATTENZIONE: rendimenti non aggiornati ({e})")
+
+    errore_ant = None
+    try:
+        anteprima = calcola_anteprima(L)
+    except Exception as e:
+        anteprima, errore_ant = None, e
+    if errore_ant is not None:
+        print(f"ATTENZIONE: anteprima non aggiornata ({errore_ant})")
+    elif anteprima is None:
+        if ANTEPRIMA.exists():
+            ANTEPRIMA.unlink()
+        print("anteprima del mese successivo: non ancora disponibile "
+              "(manca un prezzo del mese in corso)")
+    else:
+        ANTEPRIMA.write_text(json.dumps(anteprima, ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+        print(f"\nanteprima {anteprima['target_per']} (stima con prezzi al {anteprima['dati_fino_al']}, "
+              f"mese chiuso al {anteprima['mese_chiuso_al']}): leva {anteprima['leva']:.2f}x")
+        for p in anteprima["posizioni"]:
+            print(f"  {p['voce']:24s} {p['peso_pct']:8.2f}%  {p['euro_100k']:10,.0f}")
     print(f"\ntarget {res['target_per']} (dati al {res['dati_fino_al']}): leva {res['leva']:.2f}x")
     for p in res["posizioni"]:
         print(f"  {p['voce']:24s} {p['peso_pct']:8.2f}%  {p['euro_100k']:10,.0f}")
@@ -749,7 +968,12 @@ def main():
               f"{grafico['inizio']} -> {grafico['fine']} (base 100 al {grafico['base_al']})")
         print(f"settimanale {MESI_SETTIMANALE} mesi: {len(settimanale['punti'])} punti, "
               f"{settimanale['inizio']} -> {settimanale['fine']}")
-    print(f"\nscritti {RISULTATI.relative_to(ROOT)}" + (", grafico.json, settimanale.json" if grafico is not None else ""))
+    scritti = [str(RISULTATI.relative_to(ROOT))]
+    if grafico is not None:
+        scritti.append("grafico.json, settimanale.json")
+    if errore_ant is None and anteprima is not None:
+        scritti.append("anteprima.json")
+    print(f"\nscritti {', '.join(scritti)}")
 
 
 if __name__ == "__main__":
