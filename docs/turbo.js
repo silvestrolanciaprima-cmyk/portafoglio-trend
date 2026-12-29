@@ -37,6 +37,28 @@ function levaTurbo(k) {
   return TURBO_T[k].leva;
 }
 
+// Semaforo di rischio dei turbo: distanza del sottostante dalla barriera in % del sottostante
+// (distanza = (prezzo - barriera) / prezzo = 1 / leva). Sotto il 5% e' rosso: arriva
+// anche una email di avviso (notifiche.py).
+const TURBO_SOGLIA_ALERT = 5;
+function distanzaTurbo(k) {
+  if (typeof turboLeve !== "undefined" && turboLeve && turboLeve[k]) {
+    const t = turboLeve[k];
+    const p = Number(t.prezzo), b = Number(t.barriera);
+    if (Number.isFinite(p) && p > 0 && Number.isFinite(b)) return 100 * (p - b) / p;
+  }
+  const lv = levaTurbo(k);
+  return Number.isFinite(lv) && lv > 0 ? 100 / lv : null;
+}
+function semaforoTurbo(k) {
+  if (!TURBO_T[k] || TURBO_T[k].scad === undefined) return null;
+  const d = distanzaTurbo(k);
+  if (d === null || !Number.isFinite(d)) return null;
+  const colore = d < TURBO_SOGLIA_ALERT ? "#dc2626" : (d < 10 ? "#d97706" : "#16a34a");
+  const testo = (d <= 0 ? "barriera toccata" : fmt(Math.max(0, d), 1) + "%") + " ●";
+  return { distanza: d, colore, testo };
+}
+
 function calcolaPianoTurbo(d) {
   const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0), G = leggiNumero("garanzia", 0);
   const nav = Math.max(0, A - L);
@@ -155,6 +177,17 @@ function aggiornaPiano(d, ids = {}) {
     tr.appendChild(td(r.str ? r.str.isin : "—", "isin"));
     tr.appendChild(td(r.str ? r.str.ticker : "—", "tick"));
     tr.appendChild(td(r.tipo, "tipo"));
+    const sem = semaforoTurbo(r.chiave);
+    if (sem) {
+      const c = td(sem.testo, "num");
+      c.style.color = sem.colore;
+      c.style.fontWeight = "600";
+      c.title = "Distanza del sottostante dalla barriera: " + fmt(Math.max(0, sem.distanza), 1) + "%" +
+        (sem.distanza < TURBO_SOGLIA_ALERT ? " (sotto il 5%: arriva una email di avviso)" : "");
+      tr.appendChild(c);
+    } else {
+      tr.appendChild(td("—", "num"));
+    }
     if (rend) {
       const rv = rendimentoRiga(r, rend);
       const c = td(rv === null ? "—" : fmtPct(rv), "num");
@@ -169,7 +202,7 @@ function aggiornaPiano(d, ids = {}) {
   tot.appendChild(mkTd("Totale investito"));
   tot.appendChild(mkTd(eur(p.used)));
   tot.appendChild(mkTd(eur(p.gross)));
-  for (let i = 0; i < 4; i++) tot.appendChild(mkTd(""));
+  for (let i = 0; i < 5; i++) tot.appendChild(mkTd(""));
   if (rend) {
     let somma = 0;
     for (const r of p.righe) {
@@ -198,6 +231,14 @@ function aggiornaPiano(d, ids = {}) {
   if (p.G > p.A + 0.5) avvisi.push("La garanzia è maggiore del totale disponibile.");
   if (p.cash < -0.5) avvisi.push("Mancano " + eur(-p.cash) + " € per completare il piano: anche con tutti i turbo non basta.");
   if (p.oneXTotal < p.G - 0.5) avvisi.push("Garanzia non coperta: attività a leva 1 per " + eur(p.oneXTotal) + " €, mancano " + eur(p.G - p.oneXTotal) + " €.");
+  if (!rend) {
+    for (const g of p.gambe) {
+      const sg = semaforoTurbo(g.turbo);
+      if (sg && sg.distanza < TURBO_SOGLIA_ALERT)
+        avvisi.push("Turbo " + TURBO_T[g.turbo].sotto + " a " + fmt(Math.max(0, sg.distanza), 1) +
+          "% dalla barriera: valuta di ridurre o uscire.");
+    }
+  }
   const box = document.getElementById(id("avvisi", "piano-avvisi"));
   box.textContent = avvisi.join(" ");
   box.hidden = avvisi.length === 0;
@@ -217,6 +258,8 @@ function aggiornaPiano(d, ids = {}) {
     "così che il capitale investito sia uguale a totale disponibile (NAV + prestito): il resto va in ETF/ETC 1x. " +
     "Settori, bond, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
     "le merci del trend sono ETC 1x per il peso positivo e short per il negativo. " +
+    "La colonna 'Distanza barriera' dice di quanto il sottostante è sopra la barriera: " +
+    "verde oltre il 10%, giallo tra il 5% e il 10%, rosso sotto il 5% (in quel caso arriva una email di avviso). " +
     "La garanzia Lombard resta in attività a leva 1. Importi arrotondati all'euro.";
   document.getElementById(id("card", "piano")).hidden = false;
 }

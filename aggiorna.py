@@ -345,6 +345,17 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     if len(dl) < 5:
         raise RuntimeError("storico giornaliero troppo corto")
     fine = pd.Timestamp(dl.index[-1]).normalize()
+    # benchmark dei grafici: S&P 500 in euro (ETF iShares Core S&P 500, CSSPX a Milano)
+    bench = None
+    try:
+        db = scarica_yf(["CSSPX.MI"], inizio_scarico, data_scarico)
+        if "CSSPX.MI" in db.columns:
+            sb = db["CSSPX.MI"].dropna()
+            sb = sb[sb.index <= fine]
+            if len(sb):
+                bench = sb.reindex(dl.index).ffill().bfill()
+    except Exception as e:
+        print(f"  ATTENZIONE: benchmark S&P 500 non disponibile ({e})")
     ret = dl.pct_change().fillna(0.0)
     fx = dl["EURUSD=X"]
     fxr_d = (fx.shift(1) / fx).fillna(1.0)
@@ -454,11 +465,33 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     inizio12 = mesi12[0].start_time.normalize()
     prima12 = [(d, v) for d, v in punti_tutti if d < inizio12]
     base12_d, base12_v = prima12[-1] if prima12 else punti_tutti[0]
+    b_base12 = float(bench.loc[base12_d]) if bench is not None and base12_d in bench.index else None
     punti12 = [{"d": base12_d.strftime("%Y-%m-%d"), "v": 100.0}]
+    if b_base12:
+        punti12[0]["b"] = 100.0
     for d, v in punti_tutti:
         if d >= inizio12:
-            punti12.append({"d": d.strftime("%Y-%m-%d"),
-                            "v": round(100.0 * v / base12_v, 4)})
+            punto = {"d": d.strftime("%Y-%m-%d"),
+                     "v": round(100.0 * v / base12_v, 4)}
+            if b_base12 and d in bench.index:
+                punto["b"] = round(100.0 * float(bench.loc[d]) / b_base12, 4)
+            punti12.append(punto)
+
+    # rendimento del mese e dell'anno in corso sul NAV (il mese in corso e' una stima)
+    def _valore_a(limite):
+        prec = [(d, v) for d, v in punti_tutti if d <= limite]
+        return prec[-1] if prec else None
+
+    fine_ts = pd.Timestamp(fine).normalize()
+    nav_fine = float(nav)
+    r_mese = r_anno = None
+    vm = _valore_a(fine_ts.replace(day=1) - pd.Timedelta(days=1))
+    if vm is not None and vm[0] < fine_ts:
+        r_mese = round(100.0 * (nav_fine / vm[1] - 1.0), 2)
+    va = _valore_a(pd.Timestamp(year=fine_ts.year - 1, month=12, day=31))
+    if va is not None and va[0] < fine_ts:
+        r_anno = round(100.0 * (nav_fine / va[1] - 1.0), 2)
+
     grafico = {
         "aggiornato_il": adesso,
         "inizio": inizio12.strftime("%Y-%m-%d"),
@@ -467,6 +500,11 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "chiuso_fino_al": L.strftime("%Y-%m-%d"),
         "mese_in_corso": bool(fine > L),
         "base": 100.0,
+        "benchmark": "S&P 500 in euro (CSSPX)" if bench is not None else None,
+        "mese_in_corso_pct": r_mese,
+        "anno_in_corso_pct": r_anno,
+        "mese_riferimento": fine_ts.strftime("%Y-%m"),
+        "anno": int(fine_ts.year),
         "punti": punti12,
     }
 
@@ -475,13 +513,19 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     for d, v in punti_tutti:
         if d >= inizio:
             sett[d.to_period("W-SUN")] = (d, v)
+    b_base = float(bench.loc[base_date]) if bench is not None and base_date in bench.index else None
     punti_sett = [{"d": base_date.strftime("%Y-%m-%d"), "r": None, "v": 100.0}]
+    if b_base:
+        punti_sett[0]["b"] = 100.0
     prec = 100.0
     for wk in sorted(sett):
         d, v = sett[wk]
-        punti_sett.append({"d": d.strftime("%Y-%m-%d"),
-                           "r": round(100.0 * (v / prec - 1.0), 3),
-                           "v": round(v, 2)})
+        punto = {"d": d.strftime("%Y-%m-%d"),
+                 "r": round(100.0 * (v / prec - 1.0), 3),
+                 "v": round(v, 2)}
+        if b_base and d in bench.index:
+            punto["b"] = round(100.0 * float(bench.loc[d]) / b_base, 2)
+        punti_sett.append(punto)
         prec = v
     settimanale = {
         "aggiornato_il": adesso,
@@ -491,6 +535,7 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "chiuso_fino_al": L.strftime("%Y-%m-%d"),
         "mese_in_corso": bool(fine > L),
         "base": 100.0,
+        "benchmark": "S&P 500 in euro (CSSPX)" if bench is not None else None,
         "punti": punti_sett,
     }
     return grafico, settimanale
