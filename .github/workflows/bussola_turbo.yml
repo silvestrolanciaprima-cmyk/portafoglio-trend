@@ -1,0 +1,108 @@
+name: Aggiorna ogni giorno la leva dei turbo
+
+on:
+  push:
+    paths:
+      - .github/workflows/bussola_turbo.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Applica la patch (aggiorna.py, docs/index.html, docs/turbo.js)
+        run: |
+          tr -d ' \t\r\n' <<'B64' | base64 -d | gunzip > /tmp/turbo_leva.patch
+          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
+          aVI/HAAA
+          B64
+          git apply -p1 --whitespace=nowarn /tmp/turbo_leva.patch
+          grep -q "def calcola_turbo" aggiorna.py
+          grep -q "caricaTurbo" docs/index.html
+          grep -q "levaTurbo" docs/turbo.js
+          python3 -m py_compile aggiorna.py
+          node --check docs/turbo.js
+          echo "patch applicata"
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Aggiorna target, grafici, turbo e anteprima
+        run: python aggiorna.py
+
+      - name: Salva le modifiche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Aggiorna ogni giorno la leva dei turbo (sottostante / (sottostante - barriera))"
+            git push
+          fi
