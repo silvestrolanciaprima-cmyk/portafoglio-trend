@@ -1,0 +1,75 @@
+name: Avvisi via email
+
+on:
+  schedule:
+    # 06:00 UTC = 08:00 in Italia con l'ora legale; 07:00 UTC = 08:00 con l'ora solare.
+    # notifiche.py guarda l'ora italiana e fa partire solo il giro delle 08:00, una volta al giorno.
+    - cron: "0 6 * * *"
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      forza:
+        description: "Manda subito avviso turbo e riepilogo con screenshot, senza aspettare le 8 e il giorno 1"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: avvisi-email
+  cancel-in-progress: false
+
+jobs:
+  avvisi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Controlla avvisi turbo
+        id: turbo
+        env:
+          FORZA: ${{ inputs.forza }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python notifiche.py --turbo
+
+      - name: Installa Playwright per il riepilogo
+        if: steps.turbo.outputs.riepilogo == '1'
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Riepilogo mensile con screenshot
+        if: steps.turbo.outputs.riepilogo == '1'
+        env:
+          FORZA: ${{ inputs.forza }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python notifiche.py --riepilogo
+
+      - name: Salva lo stato degli avvisi
+        run: |
+          if [ ! -f stato_notifiche.json ]; then
+            echo "Nessuno stato da salvare"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stato_notifiche.json
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Aggiorna stato avvisi ($(date -u +%Y-%m-%d))"
+            for tentativo in 1 2 3; do
+              git pull --rebase --quiet && git push && break
+              sleep 5
+            done
+          fi

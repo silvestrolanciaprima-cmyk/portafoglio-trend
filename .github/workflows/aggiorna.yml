@@ -2,9 +2,11 @@ name: Aggiorna target mensile
 
 on:
   schedule:
-    # ogni giorno alle 06:00 UTC: aggiorna i dati del mese chiuso e ricalcola i grafici
-    # con i prezzi piu' recenti; se non c'e' nulla di nuovo il commit viene saltato
-    - cron: "0 6 * * *"
+    # ogni giorno alle 05:30 UTC (06:30 in Italia con l'ora solare, 07:30 con l'ora legale):
+    # aggiorna i dati del mese chiuso e ricalcola i grafici con i prezzi piu' recenti,
+    # cosi' alle 08:00 italiane il sito e' gia' aggiornato per gli avvisi via email;
+    # se non c'e' nulla di nuovo il commit viene saltato
+    - cron: "30 5 * * *"
   workflow_dispatch:
 
 permissions:
