@@ -114,6 +114,10 @@ MAP_GIORNALIERO = {
     "trend - caffe": ("KC=F", "usd"), "trend - rame": ("HG=F", "usd"),
     "trend - palladio": ("PA=F", "usd"), "trend - petrolio": ("CL=F", "usd"),
 }
+# se il prezzo giornaliero di una merce manca proprio, il ripiego e' l'ETC quotato in
+# euro sullo stesso sottostante: moltiplicato per il cambio diventa un prezzo in dollari
+PROXY_PREZZI = {"CC=F": "COCO.MI", "SB=F": "SUGA.MI", "KC=F": "COFF.MI",
+                "HG=F": "COPA.MI", "PA=F": "PHPD.MI", "CL=F": "CRUD.MI"}
 
 
 def ultimo_mese_chiuso(oggi: pd.Timestamp | None = None) -> pd.Timestamp:
@@ -134,6 +138,29 @@ def scarica_yf(tickers, start, end):
             cl.columns = [tickers]
     cl.index = pd.to_datetime(cl.index).tz_localize(None).normalize()
     return cl
+
+
+def _prezzo_proxy_dollari(cl, tk, inizio, fine, fino=None):
+    """Prezzo in dollari del proxy del ticker (ETC in euro moltiplicato per il cambio),
+    per i giorni fino a 'fino'. None se il ticker non ha proxy o il proxy non ha prezzi."""
+    pr = PROXY_PREZZI.get(tk)
+    if not pr or "EURUSD=X" not in cl.columns:
+        return None
+    d = None
+    for _ in range(2):
+        try:
+            d = scarica_yf([pr], inizio, fine)
+            if pr in d.columns and d[pr].notna().any():
+                break
+        except Exception:
+            d = None
+    if d is None or pr not in d.columns or not d[pr].notna().any():
+        return None
+    fx = cl["EURUSD=X"].ffill()
+    s = (d[pr] * fx).dropna()
+    if fino is not None:
+        s = s[s.index <= fino]
+    return s if len(s) else None
 
 
 def controlla_fine(serie: pd.Series, L: pd.Timestamp, nome: str):
@@ -285,8 +312,16 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     tickers = sorted({tk for tk, _ in MAP_GIORNALIERO.values() if "+" not in tk}
                      | {"SPY", "IWD", "EURUSD=X"})
     inizio_scarico = (oggi - pd.DateOffset(months=MESI_SETTIMANALE + 2)).strftime("%Y-%m-%d")
-    dl = scarica_yf(tickers, inizio_scarico, oggi + pd.Timedelta(days=1))
-    mancanti = [t for t in tickers if t not in dl.columns]
+    data_scarico = oggi + pd.Timedelta(days=1)
+    dl = scarica_yf(tickers, inizio_scarico, data_scarico)
+    for t in tickers:
+        if t == "EURUSD=X" or (t in dl.columns and dl[t].notna().any()):
+            continue
+        s = _prezzo_proxy_dollari(dl, t, inizio_scarico, data_scarico)
+        if s is not None:
+            dl[t] = s
+            print(f"  {t}: nessun prezzo giornaliero, uso {PROXY_PREZZI[t]} (ETC in euro)")
+    mancanti = [t for t in tickers if t not in dl.columns or not dl[t].notna().any()]
     if mancanti:
         raise RuntimeError("dati giornalieri mancanti: " + ", ".join(mancanti))
     date_ultime = {t: dl[t].dropna().index.max() for t in tickers}
@@ -297,7 +332,15 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     for t, d in sorted(date_ultime.items(), key=lambda x: x[1]):
         if d < fine:
             print(f"  {t}: ultimo dato {d:%Y-%m-%d}, ripeto il prezzo fino al {fine:%Y-%m-%d}")
-    dl = dl[dl.index <= fine].ffill().bfill()
+    dl = dl[dl.index <= fine]
+    for t in tickers:
+        if t == "EURUSD=X" or dl[t].notna().any():
+            continue
+        s = _prezzo_proxy_dollari(dl, t, inizio_scarico, data_scarico)
+        if s is not None:
+            dl[t] = s
+            print(f"  {t}: prezzi solo dopo il {fine:%Y-%m-%d}, uso {PROXY_PREZZI[t]} (ETC in euro)")
+    dl = dl.ffill().bfill()
     if len(dl) < 5:
         raise RuntimeError("storico giornaliero troppo corto")
     fine = pd.Timestamp(dl.index[-1]).normalize()
@@ -750,17 +793,29 @@ def _ultimo_prezzo(cl, tk, fino):
     return float(s.iloc[-1]) if len(s) else None
 
 
+def _data_ultimo_prezzo(cl, tk, fino):
+    if tk not in cl.columns:
+        return None
+    s = cl[tk].dropna()
+    s = s[s.index <= fino]
+    return s.index[-1] if len(s) else None
+
+
 def _estendi_mese_corrente(L, E, cl, D):
     """Aggiunge ai file mensili la riga parziale E (fine del mese in corso): ogni serie
-    viene riscalata col rendimento del suo prezzo giornaliero da L a D. Se il prezzo
-    giornaliero di un ticker manca, la serie resta ferma al valore di L."""
+    viene riscalata col rendimento del suo prezzo giornaliero da L a D. Se un prezzo
+    giornaliero manca si usa l'ultimo dato disponibile del ticker; se non c'e' proprio,
+    la serie resta ferma al valore di L."""
     def rapporto(tk):
         p_d = _ultimo_prezzo(cl, tk, D)
         p_l = _ultimo_prezzo(cl, tk, L)
-        if p_d is None or p_l is None or p_l == 0:
-            print(f"  {tk}: prezzi mancanti, resta il valore di fine mese")
-            return 1.0
-        return p_d / p_l
+        if p_d is not None and p_l is not None and p_l != 0:
+            data = _data_ultimo_prezzo(cl, tk, D)
+            if data is not None and (D - data).days > 3:
+                print(f"  {tk}: ultimo prezzo disponibile al {data:%Y-%m-%d}, uso quello")
+            return p_d / p_l
+        print(f"  {tk}: prezzi mancanti, resta il valore di fine mese")
+        return 1.0
 
     def salva(px, path, fmt=None):
         out = px.copy()
@@ -798,23 +853,41 @@ def _estendi_mese_corrente(L, E, cl, D):
 
 def _scarica_prezzi_anteprima(L, ieri):
     """Chiusure giornaliere dei ticker dell'anteprima dall'ultimo mese chiuso a ieri.
-    Ritenta da solo i ticker che il download unico non ha restituito."""
+    Ritenta da solo i ticker che il download unico non ha restituito; se il prezzo
+    giornaliero di un ticker manca proprio, prende l'ultimo dato disponibile (anche
+    piu' indietro) o, in mancanza, l'ETC in euro sullo stesso sottostante."""
     inizio = (L - pd.Timedelta(days=12)).strftime("%Y-%m-%d")
+    inizio_lungo = (L - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
     fine = (ieri + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
     cl = scarica_yf(TICKER_ANTEPRIMA, inizio, fine)
     cl = cl[cl.index <= ieri]
+
+    def prova(tk, da):
+        for _ in range(2):
+            try:
+                d = scarica_yf([tk], da, fine)
+                d = d[d.index <= ieri]
+                if len(d) and d.iloc[:, 0].notna().any():
+                    return d.iloc[:, 0]
+            except Exception:
+                pass
+        return None
+
     for tk in TICKER_ANTEPRIMA:
         if tk in cl.columns and cl[tk].notna().any():
             continue
-        for _ in range(2):
-            try:
-                d = scarica_yf([tk], inizio, fine)
-                d = d[d.index <= ieri]
-                if len(d) and d.iloc[:, 0].notna().any():
-                    cl[tk] = d.iloc[:, 0]
-                    break
-            except Exception:
-                pass
+        s = prova(tk, inizio) or prova(tk, inizio_lungo)
+        if s is not None:
+            cl[tk] = s
+    for tk in PROXY_PREZZI:
+        if _ultimo_prezzo(cl, tk, L) is not None:
+            continue
+        s = _prezzo_proxy_dollari(cl, tk, inizio, fine, ieri)
+        if s is not None:
+            cl[tk] = s
+            data = _data_ultimo_prezzo(cl, tk, ieri)
+            print(f"  {tk}: nessun prezzo giornaliero, uso {PROXY_PREZZI[tk]} "
+                  f"(ultimo dato {data:%Y-%m-%d})")
     return cl
 
 
