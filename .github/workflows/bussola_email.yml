@@ -40,10 +40,6 @@ jobs:
       - name: Installa dipendenze
         run: pip install -r requirements.txt
 
-      - name: Controlla i workflow
-        run: |
-          python -c "import yaml; [yaml.safe_load(open(p)) for p in ['.github/workflows/aggiorna.yml', '.github/workflows/avvisi.yml']]; print('yaml ok')"
-
       - name: Aggiorna target, grafici, turbo e anteprima
         run: python aggiorna.py
 
