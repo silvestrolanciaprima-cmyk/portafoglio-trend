@@ -24,10 +24,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Applica la patch (aggiorna.py: ultimo prezzo disponibile)
+      - name: Applica la patch (aggiorna.py - ultimo prezzo disponibile)
         run: |
           tr -d ' \t\r\n' <<'B64' | base64 -d | gunzip > /tmp/ultimo_dato.patch
-          H4sIAOvgM2sC/9VZ61PbSBL/zl/Rp6sU0lrWYgh5eOOtcOBkqZDgMqRusxTlGqQxzFrWaKUxx2P5
+          H4sIAAAAAAACA9VZ61PbSBL/zl/Rp6sU0lrWYgh5eOOtcOBkqZDgMqRusxTlGqQxzFrWaKUxx2P5
           37d7ZvS0zUH2vhxUIXvU09PPX3cP3W4X2I/s8lLILGFBervR6XTgorHy/j10e72X/ivo0KO3Be/f
           bwD9OCrjSQRdCNl0yp0+uM6n/cEHxwdnkUeO51cUGZsbgl8+1glafFIWxywSUlOO9lazSrnKZGyJ
           9o+a7B42Ov+EnIOIIc343Z0Eo0gseCYhErBIGMx5FnKYsyRkSCXTTEifdmQiFfxSAt+EeHN4ug9/
