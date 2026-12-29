@@ -45,6 +45,7 @@ GRAFICO = DOCS / "grafico.json"
 SETTIMANALE = DOCS / "settimanale.json"
 RENDIMENTI = DOCS / "rendimenti.json"
 ANTEPRIMA = DOCS / "anteprima.json"
+TURBO = DOCS / "turbo.json"
 
 # rendimenti mensili degli strumenti del piano: ETF/ETC in euro dai prezzi di mercato
 REND_TICKER = {
@@ -958,6 +959,49 @@ def calcola_anteprima(L: pd.Timestamp):
     return out
 
 
+def calcola_turbo(ieri: pd.Timestamp | None = None):
+    """Leva dei turbo a scadenza con l'ultimo prezzo disponibile del sottostante:
+    leva = sottostante / (sottostante - barriera). Scrive docs/turbo.json."""
+    oggi = pd.Timestamp.today().normalize()
+    ieri = oggi - pd.Timedelta(days=1) if ieri is None else ieri
+    tickers = sorted({tk for tk, _ in TURBO_REND.values()})
+    inizio = (ieri - pd.Timedelta(days=20)).strftime("%Y-%m-%d")
+    fine = (ieri + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    cl = scarica_yf(tickers, inizio, fine)
+    cl = cl[cl.index <= ieri]
+    vecchio = {}
+    if TURBO.exists():
+        try:
+            vecchio = json.loads(TURBO.read_text(encoding="utf-8")).get("turbo", {})
+        except Exception:
+            vecchio = {}
+    turbo = {}
+    ultimo = None
+    for k, (tk, barriera) in TURBO_REND.items():
+        p = _ultimo_prezzo(cl, tk, ieri)
+        data = _data_ultimo_prezzo(cl, tk, ieri)
+        if p is None or p <= barriera:
+            if k in vecchio:
+                turbo[k] = vecchio[k]
+                print(f"  turbo {k}: {tk} senza prezzo o sotto la barriera, tengo la leva precedente")
+            continue
+        turbo[k] = {"sottostante": tk, "prezzo": round(p, 2), "barriera": barriera,
+                    "leva": round(p / (p - barriera), 2), "data": data.strftime("%Y-%m-%d")}
+        if ultimo is None or data > ultimo:
+            ultimo = data
+        print(f"  turbo {k}: {tk} {p:,.2f} / ({p:,.2f} - {barriera:,.0f}) = "
+              f"{turbo[k]['leva']:.2f}x al {data:%Y-%m-%d}")
+    if not turbo:
+        raise RuntimeError("nessun prezzo dei sottostanti dei turbo")
+    out = {
+        "aggiornato_il": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "dati_fino_al": (ultimo or ieri).strftime("%Y-%m-%d"),
+        "turbo": turbo,
+    }
+    TURBO.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out
+
+
 def salva_storico(res: dict):
     storico = []
     if STORICO.exists():
@@ -1014,6 +1058,15 @@ def main():
     except Exception as e:
         print(f"ATTENZIONE: rendimenti non aggiornati ({e})")
 
+    errore_turbo = None
+    try:
+        turbo = calcola_turbo()
+        print("turbo: leve al " + turbo["dati_fino_al"] + " (" +
+              ", ".join(f"{k} {v['leva']:.2f}x" for k, v in turbo["turbo"].items()) + ")")
+    except Exception as e:
+        errore_turbo = e
+        print(f"ATTENZIONE: leve dei turbo non aggiornate ({e})")
+
     errore_ant = None
     try:
         anteprima = calcola_anteprima(L)
@@ -1044,6 +1097,8 @@ def main():
     scritti = [str(RISULTATI.relative_to(ROOT))]
     if grafico is not None:
         scritti.append("grafico.json, settimanale.json")
+    if errore_turbo is None:
+        scritti.append("turbo.json")
     if errore_ant is None and anteprima is not None:
         scritti.append("anteprima.json")
     print(f"\nscritti {', '.join(scritti)}")

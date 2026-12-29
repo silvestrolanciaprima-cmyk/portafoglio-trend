@@ -280,6 +280,7 @@ let ultimoDati = null;
 let anteprimaDati = null;
 let storicoMesi = [];
 let rendDati = null, rendUltimo = null, rendMese = null;
+let turboLeve = null, turboData = null;
 const IDS_STORICO = { card: "storico-card", corpo: "storico-corpo", leva: "storico-leva",
   riepilogo: "storico-riepilogo", avvisi: "storico-avvisi", titolo: "storico-titolo",
   nota: "storico-nota" };
@@ -612,6 +613,17 @@ async function caricaStorico() {
   } catch (e) {}
 }
 document.getElementById("mese-storico").addEventListener("change", mostraMeseStorico);
+
+async function caricaTurbo() {
+  try {
+    const r = await fetch("turbo.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const d = await r.json();
+    turboLeve = d.turbo || null;
+    turboData = d.dati_fino_al || null;
+    if (ultimoDati || anteprimaDati || storicoMesi.length) aggiornaImporto();
+  } catch (e) {}
+}
 
 async function caricaAnteprima() {
   const card = document.getElementById("anteprima-card");
@@ -1075,7 +1087,7 @@ btnAggiorna.addEventListener("click", async () => {
   const testo = btnAggiorna.textContent;
   btnAggiorna.textContent = "Aggiornamento…";
   try {
-    await Promise.all([carica(), caricaStorico(), caricaAnteprima(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
+    await Promise.all([carica(), caricaStorico(), caricaAnteprima(), caricaTurbo(), graficoGiornaliero.aggiorna(), graficoSettimanale.aggiorna()]);
   } finally {
     btnAggiorna.disabled = false;
     btnAggiorna.textContent = testo;
@@ -1083,6 +1095,7 @@ btnAggiorna.addEventListener("click", async () => {
 });
 carica();
 caricaAnteprima();
+caricaTurbo();
 </script>
 <script src="turbo.js"></script>
 </body>

@@ -27,6 +27,16 @@ const TURBO_T = {
 // Chiave del rendimento in rendimenti.json per gli strumenti che non ne hanno una propria.
 const TURBO_BASE = { sgold: "oro1", ssilv: "argento1", brk: "brk1" };
 
+// Leva di oggi: il robot la scrive ogni giorno in turbo.json con l'ultimo prezzo del
+// sottostante (leva = sottostante / (sottostante - barriera)); se manca, resta quella fissa.
+function levaTurbo(k) {
+  if (typeof turboLeve !== "undefined" && turboLeve && turboLeve[k]) {
+    const v = Number(turboLeve[k].leva);
+    if (Number.isFinite(v) && v > 1) return v;
+  }
+  return TURBO_T[k].leva;
+}
+
 function calcolaPianoTurbo(d) {
   const A = leggiNumero("totale", 0), L = leggiNumero("prestito", 0), G = leggiNumero("garanzia", 0);
   const nav = Math.max(0, A - L);
@@ -62,7 +72,7 @@ function calcolaPianoTurbo(d) {
     voce1: "Oro 1x", voceT: "Oro - Turbo" });
   if (tSilver > 0.5) gambe.push({ nome: "argento", turbo: "silver_t", etf: "ssilv", E: tSilver,
     voce1: "Argento 1x", voceT: "Argento - Turbo" });
-  for (const g of gambe) g.Lt = TURBO_T[g.turbo].leva;
+  for (const g of gambe) g.Lt = levaTurbo(g.turbo);
 
   const eOneX = tStaples + tHealth + tEnergy + tUtil + tBrk + Math.max(0, tBond) + tBtc + tEth + tMerciPos;
   const capNeed = f => gambe.reduce((s, g) => s + g.E / (1 + f * (g.Lt - 1)), 0) + eOneX - shortProc;
@@ -199,7 +209,10 @@ function aggiornaPiano(d, ids = {}) {
     "Turbo Vontobel a scadenza + ETF/ETC a leva 1. " +
     "Value: Russell 2000 1x + turbo sul Dow Jones; growth: S&P 500 1x + turbo sul Nasdaq 100; " +
     "oro e argento: ETC 1x + turbo. I turbo sono long, in euro, con scadenza giugno 2027; " +
-    "la leva indicata è quella di oggi e varia col prezzo del sottostante. " +
+    "la leva indicata è aggiornata ogni giorno con l'ultimo prezzo del sottostante " +
+    "(leva = sottostante / (sottostante − barriera))" +
+    (typeof turboData !== "undefined" && turboData ? " al " + fmtData(turboData) : "") +
+    " e varia col prezzo del sottostante. " +
     "La quota di capitale investita in turbo è la stessa per tutte le gambe con turbo ed è scelta " +
     "così che il capitale investito sia uguale a totale disponibile (NAV + prestito): il resto va in ETF/ETC 1x. " +
     "Settori, bond, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
