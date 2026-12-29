@@ -73,8 +73,11 @@ CAP_MAX = 2.50   # tetto di leva gia' approvato: il target 30% ora darebbe 2,6x
 ALFA_LEVA = 0.65
 # switch fra le due varianti di produzione, deciso ogni mese con i rendimenti chiusi:
 # A = tilt 50% oro/SPX + leva ridotta (x ALFA_LEVA), B = nessun tilt + leva piena (x 1)
-SWITCH_MESI = 14
-SWITCH_SOGLIA = 0.10
+# bande di Bollinger sul rapporto di forza relativa x = log(cumA/cumB): z = (x - media
+# SWITCH_BB_FINESTRA) / sd; z > +SWITCH_BB_K -> B, z < -SWITCH_BB_K -> A, altrimenti
+# si tiene la variante precedente (le prime righe senza z restano A)
+SWITCH_BB_FINESTRA = 24
+SWITCH_BB_K = 1.5
 # regola "dopo il rimbalzo": leva 2,70x per 6/12/24 mesi dopo un rimbalzo da almeno -10%,
 # durata scelta dal drawdown assoluto; stop a -10% dal drawdown locale di regime
 LEVA_RIMBALZO = 2.70
@@ -781,37 +784,42 @@ def _segnali_variante(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px, tilt=True, alfa
                 leva=leva, leva_serie=leva_serie, CAP=CAP)
 
 
-def scelta_switch(dates, rA, rB, mesi=SWITCH_MESI, soglia=SWITCH_SOGLIA):
+def scelta_switch(dates, rA, rB, finestra=SWITCH_BB_FINESTRA, k=SWITCH_BB_K):
     """Variante scelta per ogni riga dei pesi (la riga t vale per il mese da t a t+1):
-    'A' = tilt 50% + leva ridotta, 'B' = nessun tilt + leva piena. Guarda i rendimenti
-    cumulati degli ultimi `mesi` mesi chiusi prima della riga: sceglie chi ha reso di piu';
-    se uno dei due ha sottoperformato l'altro per piu' di `soglia` (punti pct), sceglie il
-    peggiore. Le righe senza storia sufficiente (le prime `mesi`) restano 'A'. Nessun
-    look-ahead: per la riga t usa solo mesi chiusi prima del mese a cui la riga si applica."""
+    'A' = tilt 50% + leva ridotta, 'B' = nessun tilt + leva piena. Regola a bande di
+    Bollinger sul rapporto di forza relativa x = log((1+rA).cumprod / (1+rB).cumprod):
+    z = (x - media di `finestra` mesi) / sd di `finestra` mesi. Se z > +k sceglie B,
+    se z < -k sceglie A, altrimenti tiene la variante precedente. Le righe senza storia
+    sufficiente (le prime `finestra` - 1) restano 'A'. Nessun look-ahead: per la riga t
+    usa solo mesi chiusi prima del mese a cui la riga si applica."""
     nd = dates[1:]
     a = pd.Series(np.asarray(rA, float), index=nd)
     b = pd.Series(np.asarray(rB, float), index=nd)
-    f = lambda s: s.rolling(mesi).apply(lambda x: np.prod(1.0 + x) - 1.0, raw=True)
-    a_m, b_m = f(a), f(b)
-    better = np.where(a_m >= b_m, 'A', 'B')
-    worse = np.where(a_m >= b_m, 'B', 'A')
-    gap = (a_m - b_m).abs()
-    dec = pd.Series(np.where(gap.notna() & (gap > soglia), worse, better), index=nd, dtype=object)
-    dec[gap.isna()] = None
+    logratio = np.log((1.0 + a).cumprod() / (1.0 + b).cumprod())
+    z = (logratio - logratio.rolling(finestra).mean()) / logratio.rolling(finestra).std()
+    scelte, prev = [], 'A'
+    for zi in z:
+        if pd.notna(zi):
+            if zi > k:
+                prev = 'B'
+            elif zi < -k:
+                prev = 'A'
+        scelte.append(prev)
+    dec = pd.Series(scelte, index=nd, dtype=object)
     out = np.full(len(dates), 'A', dtype=object)
     for t in range(1, len(dates)):
         v = dec.iloc[t - 1]
         if v in ('A', 'B'):
             out[t] = v
-    return out, a_m, b_m
+    return out, z
 
 
 def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     """Tutti i segnali e i pesi che la produzione usa per il mese successivo, calcolati con i
     soli dati contenuti in `dates`. La produzione sceglie ogni mese fra due varianti:
     A = tilt 50% oro/SPX + leva ridotta x ALFA_LEVA, B = nessun tilt + leva piena,
-    secondo scelta_switch(): miglior rendimento negli ultimi SWITCH_MESI mesi chiusi, ma se
-    lo scarto supera SWITCH_SOGLIA si sceglie il peggiore. Le righe delle due varianti sono
+    secondo scelta_switch(): bande di Bollinger (SWITCH_BB_FINESTRA mesi, ampiezza
+    SWITCH_BB_K) sul rapporto di forza relativa cumA/cumB. Le righe delle due varianti sono
     unite mese per mese; tutte le altre regole restano quelle di sempre. Chiamata su una
     serie troncata restituisce esattamente i pesi che la strategia avrebbe avuto a quel
     mese: e' cio' che verifica verifica_portafoglio. Non stampa nulla."""
@@ -821,7 +829,7 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
           + (np.asarray(SA["leva_serie"], float) - 1.0) * np.asarray(SA["Lb"], float))
     rB = (np.asarray(SB["r0"], float)
           + (np.asarray(SB["leva_serie"], float) - 1.0) * np.asarray(SB["Lb"], float))
-    scelta, a_m, b_m = scelta_switch(dates, rA, rB)
+    scelta, z_sw = scelta_switch(dates, rA, rB)
     n = len(dates)
     mA = scelta == 'A'
     S = {}
@@ -846,7 +854,7 @@ def segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px):
     S["CAP"] = SB["CAP"] if scelta[-1] == 'B' else SA["CAP"]
     S["scelta_switch"] = scelta
     S["rend_A"], S["rend_B"] = rA, rB
-    S["rend_14m_A"], S["rend_14m_B"] = a_m, b_m
+    S["z_switch"] = z_sw
     return S
 
 
