@@ -1,0 +1,53 @@
+name: Limite bond 4% nell'anteprima
+
+on:
+  push:
+    paths:
+      - .github/workflows/bussola_limite.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Applica la patch (aggiorna.py, docs/index.html)
+        run: |
+          cat .b64_d1 .b64_d2 | tr -d ' \n' | base64 -d | gunzip > /tmp/limite.patch
+          git apply -p1 --whitespace=nowarn /tmp/limite.patch
+          grep -q "soglia_bond_trend_pct" aggiorna.py
+          grep -q "ant-limite-bond" docs/index.html
+          python3 -m py_compile aggiorna.py
+          echo "patch applicata"
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Aggiorna target, grafici, turbo e anteprima
+        run: python aggiorna.py
+
+      - name: Salva le modifiche
+        run: |
+          rm -f .b64_d1 .b64_d2
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Limite bond del 4% (decennale in euro) nell'anteprima del mese successivo"
+            git push
+          fi
