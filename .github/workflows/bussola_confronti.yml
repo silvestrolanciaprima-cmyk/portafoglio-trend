@@ -1,0 +1,55 @@
+name: Confronti 60/40 e 60/20/20 e verifica turbo Vontobel
+
+on:
+  push:
+    paths:
+      - .github/workflows/bussola_confronti.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Applica la patch (aggiorna.py, docs/index.html, docs/turbo.js)
+        run: |
+          cat .b64_c1 .b64_c2 .b64_c3 .b64_c4 .b64_c5 .b64_c6 .b64_c7 .b64_c8 | tr -d ' \n' | base64 -d | gunzip > /tmp/confronti.patch
+          git apply -p1 --whitespace=nowarn /tmp/confronti.patch
+          grep -q "verifica_turbo_vontobel" aggiorna.py
+          grep -q "notaConfronti" docs/index.html
+          grep -q "applicaTurbo" docs/turbo.js
+          python3 -m py_compile aggiorna.py
+          node --check docs/turbo.js
+          echo "patch applicata"
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Aggiorna target, grafici, turbo e anteprima
+        run: python aggiorna.py
+
+      - name: Salva le modifiche
+        run: |
+          rm -f .b64_c1 .b64_c2 .b64_c3 .b64_c4 .b64_c5 .b64_c6 .b64_c7 .b64_c8
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Confronti 60/40 e 60/20/20 nei grafici, verifica giornaliera dei turbo su Vontobel"
+            git push
+          fi
