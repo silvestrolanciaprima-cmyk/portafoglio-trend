@@ -1,6 +1,6 @@
 {
-  "aggiornato_il": "2026-12-29T18:32:18Z",
-  "dati_fino_al": "2026-12-28",
+  "aggiornato_il": "2026-12-30T06:13:45Z",
+  "dati_fino_al": "2026-12-29",
   "target_per": "gennaio 2027",
   "leva": 2.5,
   "overlay_pct": 100.0,
@@ -16,16 +16,16 @@
     "utilities": 17.5,
     "BRK-B": 17.5
   },
-  "oro_pct": 69.04,
+  "oro_pct": 66.58,
   "argento_pct": 0.0,
   "bond_pct": 12.26,
   "btc_pct": 2.5,
   "eth_pct": 7.5,
-  "cash_pct": -123.27,
+  "cash_pct": -119.25,
   "trend": [
     {
       "voce": "trend - azioni",
-      "peso_pct": 6.67
+      "peso_pct": 5.11
     },
     {
       "voce": "trend - bond",
@@ -33,7 +33,7 @@
     },
     {
       "voce": "trend - oro",
-      "peso_pct": 0.0
+      "peso_pct": -2.46
     },
     {
       "voce": "trend - argento",
@@ -93,8 +93,8 @@
   "posizioni": [
     {
       "voce": "azioni - value",
-      "peso_pct": 81.85,
-      "euro_100k": 81850.0
+      "peso_pct": 80.29,
+      "euro_100k": 80290.0
     },
     {
       "voce": "azioni - growth",
@@ -128,8 +128,8 @@
     },
     {
       "voce": "metallo - oro",
-      "peso_pct": 69.04,
-      "euro_100k": 69040.0
+      "peso_pct": 66.58,
+      "euro_100k": 66580.0
     },
     {
       "voce": "metallo - argento",
@@ -153,13 +153,13 @@
     },
     {
       "voce": "cash / prestito",
-      "peso_pct": -123.27,
-      "euro_100k": -123270.0
+      "peso_pct": -119.25,
+      "euro_100k": -119250.0
     }
   ],
   "tasso_reale_10y": 0.62,
   "tasso_reale_mese": "2026-11",
-  "decennale_euro_pct": 4.04,
+  "decennale_euro_pct": 4.06,
   "segnale_oro": 1.0,
   "segnale_btc_eth": -0.5,
   "dose_btc_pct": 25.0,
