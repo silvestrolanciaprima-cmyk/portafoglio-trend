@@ -14,11 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-          cache: pip
+          ref: master
 
       - name: Applica la patch (aggiorna.py, docs/index.html)
         run: |
@@ -28,12 +25,6 @@ jobs:
           grep -q "ant-limite-bond" docs/index.html
           python3 -m py_compile aggiorna.py
           echo "patch applicata"
-
-      - name: Installa dipendenze
-        run: pip install -r requirements.txt
-
-      - name: Aggiorna target, grafici, turbo e anteprima
-        run: python aggiorna.py
 
       - name: Salva le modifiche
         run: |
