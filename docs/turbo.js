@@ -316,3 +316,43 @@ function mostraMeseStorico() {
 }
 
 document.getElementById("mese-storico").addEventListener("change", mostraMeseStorico);
+
+// Limite bond nell'anteprima del mese successivo ("Prossimo mese · anteprima"):
+// il bond esce dal trend following sopra il 4% del decennale in euro (SOGLIA_BOND_TREND
+// in prova_trend.py) e va in cash sotto l'1% (SOGLIA_BOND in overlay_short68.py).
+// Le soglie arrivano da anteprima.json se presenti; altrimenti restano 4% e 1%.
+const BOND_LIMITE_TREND = 4;
+const BOND_LIMITE_CASH = 1;
+function _bondSoglia(d, chiave, def) {
+  const n = Number(d[chiave]);
+  return Number.isFinite(n) && n > 0 ? n : def;
+}
+function mostraLimiteBond() {
+  const d = anteprimaDati;
+  const card = document.getElementById("anteprima-card");
+  const grid = card && card.querySelector(".grid");
+  if (!d || !grid) return;
+  let el = document.getElementById("ant-limite-bond");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ant-limite-bond";
+    el.className = "note";
+    el.style.marginBottom = "10px";
+    grid.insertAdjacentElement("afterend", el);
+  }
+  const sT = _bondSoglia(d, "soglia_bond_trend_pct", BOND_LIMITE_TREND);
+  const sC = _bondSoglia(d, "soglia_bond_cash_pct", BOND_LIMITE_CASH);
+  const dec = Number(d.decennale_euro_pct);
+  const stato = !d.bond_investito ? "in cash" :
+    (d.bond_fuori_trend ? "fuori dal trend" : "nel trend");
+  el.innerHTML =
+    "<b>Limite bond: " + fmt(sT, 0) + "%</b> del decennale in euro. Sopra il " + fmt(sT, 0) +
+    "% il bond esce dal trend following, sotto resta nel trend; il bond va in cash se il " +
+    "decennale in euro è ≤ " + fmt(sC, 0) + "%. Nella stima: decennale in euro " +
+    (Number.isFinite(dec) ? fmt(dec) + "%" : "n/d") + " → bond " + stato + ".";
+}
+const aggiornaImportoBase = window.aggiornaImporto;
+window.aggiornaImporto = function () {
+  aggiornaImportoBase.apply(this, arguments);
+  mostraLimiteBond();
+};
