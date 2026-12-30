@@ -1,4 +1,4 @@
-name: Limite bond 4% nell'anteprima
+name: Limite bond 4% nell'anteprima (rilascio)
 
 on:
   push:
