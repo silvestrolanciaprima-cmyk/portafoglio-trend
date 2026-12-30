@@ -72,6 +72,24 @@ REND_ETP = {
 TURBO_REND = {"dji_t": ("^DJI", 42000.0), "ndx_t": ("^NDX", 20800.0),
               "gold_t": ("GC=F", 2740.0), "silver_t": ("SI=F", 28.0)}
 
+# Turbo scelti e verificati su Vontobel Markets: la scelta sta in turbo_vontobel.json.
+# Ogni giorno aggiorna.py controlla sull'API pubblica del sito se il certificato e'
+# ancora disponibile; se manca, o se scade nel mese in corso, cerca un altro turbo
+# long dello stesso sottostante con la scadenza piu' lontana possibile (che non scada
+# il mese prossimo) e lo scrive in turbo_vontobel.json.
+TURBO_VONT = ROOT / "turbo_vontobel.json"
+TURBO_VONT_API = "https://markets.vontobel.com/api/v1"
+TURBO_VONT_INIZIALE = {
+    "dji_t": {"isin": "DE000BE73M19", "nome": "Vontobel Turbo Certificate Dow Jones",
+              "ulins_id": 4065, "barriera": 42000.0, "scadenza": "2027-06-17"},
+    "ndx_t": {"isin": "DE000BE5BED5", "nome": "Vontobel Turbo Certificate Nasdaq 100",
+              "ulins_id": 65, "barriera": 20800.0, "scadenza": "2027-06-17"},
+    "gold_t": {"isin": "DE000BE6DHK7", "nome": "Vontobel Turbo Certificate Oro",
+               "ulins_id": 244, "barriera": 2740.0, "scadenza": "2027-06-18"},
+    "silver_t": {"isin": "DE000BE44NQ2", "nome": "Vontobel Turbo Certificate Argento",
+                 "ulins_id": 245, "barriera": 28.0, "scadenza": "2027-06-18"},
+}
+
 # ripiego quando il prezzo dell'ETP manca (o ha split non aggiustati): leva x sottostante
 REND_LEVA = {"xs2l": ("csspx", 2), "sp3x": ("csspx", 3), "lwld": ("swda", 2),
              "lqq": ("csndx", 2), "nq3x": ("csndx", 3),
@@ -368,6 +386,20 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
             base = ret[tk]
         Rd[voce] = (1 + base) * fxr_d - 1 if valuta == "usd" else base
 
+    # confronti del grafico: 60/40 e 60/20/20 in euro, pesi fissi, senza costi
+    # (azioni = S&P 500 in euro, obbligazioni = bond EM710 in euro, oro = oro in euro)
+    conf = {}
+    if bench is not None:
+        try:
+            r_css = bench.reindex(dl.index).ffill().pct_change().fillna(0.0)
+            r_bond = Rd["bond EM710"]
+            r_oro = Rd["metallo - oro"]
+            conf["b2"] = (1.0 + 0.6 * r_css + 0.4 * r_bond).cumprod()
+            conf["b3"] = (1.0 + 0.6 * r_css + 0.2 * r_bond + 0.2 * r_oro).cumprod()
+        except Exception as e:
+            print(f"  ATTENZIONE: confronti 60/40 e 60/20/20 non calcolati ({e})")
+            conf = {}
+
     mese_fine = fine.to_period("M")
     mesi = pd.period_range(mese_fine - (MESI_SETTIMANALE - 1), mese_fine, freq="M")
     inizio = mesi[0].start_time.normalize()
@@ -466,15 +498,32 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
     prima12 = [(d, v) for d, v in punti_tutti if d < inizio12]
     base12_d, base12_v = prima12[-1] if prima12 else punti_tutti[0]
     b_base12 = float(bench.loc[base12_d]) if bench is not None and base12_d in bench.index else None
+
+    def _conf12(d, campo):
+        s = conf.get(campo)
+        if s is None or base12_d not in s.index or d not in s.index:
+            return None
+        b0, v = float(s.loc[base12_d]), float(s.loc[d])
+        if not np.isfinite(b0) or b0 == 0:
+            return None
+        return round(100.0 * v / b0, 4)
+
     punti12 = [{"d": base12_d.strftime("%Y-%m-%d"), "v": 100.0}]
     if b_base12:
         punti12[0]["b"] = 100.0
+    for campo in conf:
+        if _conf12(base12_d, campo) is not None:
+            punti12[0][campo] = 100.0
     for d, v in punti_tutti:
         if d >= inizio12:
             punto = {"d": d.strftime("%Y-%m-%d"),
                      "v": round(100.0 * v / base12_v, 4)}
             if b_base12 and d in bench.index:
                 punto["b"] = round(100.0 * float(bench.loc[d]) / b_base12, 4)
+            for campo in conf:
+                cv = _conf12(d, campo)
+                if cv is not None:
+                    punto[campo] = cv
             punti12.append(punto)
 
     # rendimento del mese e dell'anno in corso sul NAV (il mese in corso e' una stima)
@@ -501,6 +550,8 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "mese_in_corso": bool(fine > L),
         "base": 100.0,
         "benchmark": "S&P 500 in euro (CSSPX)" if bench is not None else None,
+        "benchmark2": "60/40 (S&P 500 + bond EM710)" if "b2" in conf else None,
+        "benchmark3": "60/20/20 (S&P 500 + bond EM710 + oro)" if "b3" in conf else None,
         "mese_in_corso_pct": r_mese,
         "anno_in_corso_pct": r_anno,
         "mese_riferimento": fine_ts.strftime("%Y-%m"),
@@ -514,9 +565,22 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         if d >= inizio:
             sett[d.to_period("W-SUN")] = (d, v)
     b_base = float(bench.loc[base_date]) if bench is not None and base_date in bench.index else None
+
+    def _conf_sett(d, campo):
+        s = conf.get(campo)
+        if s is None or base_date not in s.index or d not in s.index:
+            return None
+        b0, v = float(s.loc[base_date]), float(s.loc[d])
+        if not np.isfinite(b0) or b0 == 0:
+            return None
+        return round(100.0 * v / b0, 2)
+
     punti_sett = [{"d": base_date.strftime("%Y-%m-%d"), "r": None, "v": 100.0}]
     if b_base:
         punti_sett[0]["b"] = 100.0
+    for campo in conf:
+        if _conf_sett(base_date, campo) is not None:
+            punti_sett[0][campo] = 100.0
     prec = 100.0
     for wk in sorted(sett):
         d, v = sett[wk]
@@ -525,6 +589,10 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
                  "v": round(v, 2)}
         if b_base and d in bench.index:
             punto["b"] = round(100.0 * float(bench.loc[d]) / b_base, 2)
+        for campo in conf:
+            cv = _conf_sett(d, campo)
+            if cv is not None:
+                punto[campo] = cv
         punti_sett.append(punto)
         prec = v
     settimanale = {
@@ -536,6 +604,8 @@ def calcola_grafici(L: pd.Timestamp, dates, rf, S, seg_be, W_legs):
         "mese_in_corso": bool(fine > L),
         "base": 100.0,
         "benchmark": "S&P 500 in euro (CSSPX)" if bench is not None else None,
+        "benchmark2": "60/40 (S&P 500 + bond EM710)" if "b2" in conf else None,
+        "benchmark3": "60/20/20 (S&P 500 + bond EM710 + oro)" if "b3" in conf else None,
         "punti": punti_sett,
     }
     return grafico, settimanale
@@ -757,9 +827,11 @@ def calcola_rendimenti(L: pd.Timestamp):
                 rr.loc[ultimo_mes] = (ultimo_val / m.loc[ultimo_mes] - 1) * 100
         rr = rr.reindex(rend.index)
         rend[k] = rr.where(rr.notna(), rend[k])
-    for k, (tk, ko) in TURBO_REND.items():
+    barriere = barriere_turbo()
+    for k, (tk, ko0) in TURBO_REND.items():
         if tk not in open_df.columns:
             continue
+        ko = barriere.get(k, ko0)
         op = open_df[tk].ffill()
         v = op.resample("MS").first() - ko
         rr = (v.shift(-1) / v - 1) * 100
@@ -1004,6 +1076,152 @@ def calcola_anteprima(L: pd.Timestamp):
     return out
 
 
+def _vont_headers() -> dict:
+    return {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/126 Safari/537.36",
+            "Accept": "application/json", "Content-Type": "application/json",
+            "Referer": "https://markets.vontobel.com/it-it/"}
+
+
+def leggi_scelta_turbo() -> dict:
+    """Turbo scelti (turbo_vontobel.json); se il file manca, i valori iniziali."""
+    scelta = {k: dict(v) for k, v in TURBO_VONT_INIZIALE.items()}
+    if TURBO_VONT.exists():
+        try:
+            for k, v in json.loads(TURBO_VONT.read_text(encoding="utf-8")).get("turbo", {}).items():
+                if k in scelta and v.get("isin"):
+                    for campo in ("isin", "nome", "ulins_id", "barriera", "scadenza"):
+                        if v.get(campo) is not None:
+                            scelta[k][campo] = v[campo]
+        except Exception as e:
+            print(f"  ATTENZIONE: turbo_vontobel.json non leggibile ({e}), uso i valori iniziali")
+    return scelta
+
+
+def barriere_turbo() -> dict:
+    """Barriere in uso dei turbo (dalla scelta corrente, altrimenti da TURBO_REND)."""
+    scelta = leggi_scelta_turbo()
+    out = {}
+    for k, (_tk, ko) in TURBO_REND.items():
+        try:
+            out[k] = float(scelta[k]["barriera"])
+        except Exception:
+            out[k] = float(ko)
+    return out
+
+
+def _vont_dettaglio(sessione, isin):
+    r = sessione.get(f"{TURBO_VONT_API}/productdetailpage/{isin}?c=it-it", timeout=25)
+    if r.status_code != 200:
+        return None
+    d = r.json()
+    if not d.get("isSuccess"):
+        return None
+    return d.get("payload") or {}
+
+
+def _vont_scadenza(payload):
+    for f in payload.get("primaryFeatures") or []:
+        if f.get("$type") == "ProductFeatureFinalFixingDto" and f.get("date"):
+            return str(f["date"])[:10]
+    for ev in payload.get("lifeCycle") or []:
+        if ev.get("type") == 7 and ev.get("occurrence"):
+            return str(ev["occurrence"])[:10]
+    return None
+
+
+def _vont_cerca_alternativa(sessione, ulins_id, barriera_rif, limite):
+    """Turbo long (productType 4, direzione 1) dello stesso sottostante con la scadenza
+    piu' lontana possibile e non prima di 'limite' (nessuna scadenza il mese prossimo).
+    A parita' di scadenza sceglie la barriera piu' vicina a quella attuale."""
+    trovati = []
+    for pagina in range(5):
+        body = {"productType": 4, "page": pagina, "pageSize": 100,
+                "filters": [{"property": 1, "selectedItems": [{"key": ulins_id}]}]}
+        r = sessione.post(f"{TURBO_VONT_API}/products/search?c=it-it", json=body, timeout=25)
+        if r.status_code != 200:
+            break
+        d = r.json().get("payload") or {}
+        trovati += d.get("items") or []
+        if len(trovati) >= int(d.get("totalCount") or 0) or not d.get("items"):
+            break
+    cand = []
+    for it in trovati:
+        if it.get("direction") != 1:
+            continue
+        sc = (it.get("maturity") or "")[:10]
+        if not sc or sc < limite:
+            continue
+        if (it.get("price") or {}).get("bid") is None:
+            continue
+        cand.append(it)
+    if not cand:
+        return None
+    sc_max = max((it.get("maturity") or "")[:10] for it in cand)
+    ultimi = [it for it in cand if (it.get("maturity") or "")[:10] == sc_max]
+    rif = float(barriera_rif or 0)
+    return min(ultimi, key=lambda it: abs(float(it.get("knockOut") or 0) - rif))
+
+
+def verifica_turbo_vontobel(oggi=None):
+    """Verifica su Vontobel Markets ogni turbo in uso. Se il certificato non e' piu'
+    disponibile, o scade nel mese in corso, ne prende un altro long sullo stesso
+    sottostante con la scadenza piu' lontana possibile (che non scada il mese prossimo).
+    Aggiorna turbo_vontobel.json. Restituisce None se Vontobel non risponde."""
+    import requests
+
+    oggi = pd.Timestamp.today().normalize() if oggi is None else pd.Timestamp(oggi).normalize()
+    primo = oggi.replace(day=1)
+    mese_corrente = oggi.strftime("%Y-%m")
+    limite = (primo + pd.DateOffset(months=2)).strftime("%Y-%m-%d")  # 1o del mese dopo il prossimo
+    scelta = leggi_scelta_turbo()
+    sessione = requests.Session()
+    sessione.headers.update(_vont_headers())
+    for k in TURBO_REND:
+        v = scelta[k]
+        isin = v["isin"]
+        det = _vont_dettaglio(sessione, isin)
+        data = (det or {}).get("data") or {}
+        scad = _vont_scadenza(det) if det else None
+        bid = ((det or {}).get("price") or {}).get("bid")
+        disponibile = bool(det and data.get("isin") == isin and data.get("isActive")
+                           and not data.get("isEndOfLifeComplete") and bid is not None
+                           and scad and scad > oggi.strftime("%Y-%m-%d"))
+        motivo = None
+        if not disponibile:
+            motivo = "non disponibile su Vontobel"
+        elif scad[:7] == mese_corrente:
+            motivo = f"scade questo mese ({scad})"
+        if motivo is None:
+            v["scadenza"] = scad
+            if data.get("knockOut"):
+                v["barriera"] = float(data["knockOut"])
+            v["disponibile"] = True
+            print(f"  turbo {k}: {isin} disponibile su Vontobel (scadenza {scad}, "
+                  f"barriera {v['barriera']:g})")
+            continue
+        print(f"  turbo {k}: {isin} {motivo}: cerco un altro turbo Vontobel")
+        alt = _vont_cerca_alternativa(sessione, v.get("ulins_id"), v.get("barriera"), limite)
+        if alt is None:
+            v["disponibile"] = False
+            print(f"    ATTENZIONE: nessun turbo alternativo per {k}; tengo {isin}")
+            continue
+        nuovo = alt.get("isin")
+        ndet = _vont_dettaglio(sessione, nuovo) or {}
+        ndata = ndet.get("data") or {}
+        nscad = _vont_scadenza(ndet) or (alt.get("maturity") or "")[:10]
+        nko = ndata.get("knockOut") or alt.get("knockOut")
+        print(f"    nuovo turbo {k}: {nuovo} scadenza {nscad} barriera {nko} (prima {isin})")
+        v.update({"isin": nuovo, "barriera": float(nko), "scadenza": nscad, "disponibile": True})
+    adesso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for k in scelta:
+        scelta[k]["verificato_il"] = oggi.strftime("%Y-%m-%d")
+    out = {"aggiornato_il": adesso, "verificato_il": oggi.strftime("%Y-%m-%d"),
+           "fonte": "Vontobel Markets (markets.vontobel.com)", "turbo": scelta}
+    TURBO_VONT.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out
+
+
 def calcola_turbo(ieri: pd.Timestamp | None = None):
     """Leva dei turbo a scadenza con l'ultimo prezzo disponibile del sottostante:
     leva = sottostante / (sottostante - barriera). Scrive docs/turbo.json."""
@@ -1020,9 +1238,12 @@ def calcola_turbo(ieri: pd.Timestamp | None = None):
             vecchio = json.loads(TURBO.read_text(encoding="utf-8")).get("turbo", {})
         except Exception:
             vecchio = {}
+    scelta = leggi_scelta_turbo()
     turbo = {}
     ultimo = None
-    for k, (tk, barriera) in TURBO_REND.items():
+    for k, (tk, ko0) in TURBO_REND.items():
+        v = scelta.get(k, {})
+        barriera = float(v.get("barriera") or ko0)
         p = _ultimo_prezzo(cl, tk, ieri)
         data = _data_ultimo_prezzo(cl, tk, ieri)
         if p is None or p <= barriera:
@@ -1031,7 +1252,9 @@ def calcola_turbo(ieri: pd.Timestamp | None = None):
                 print(f"  turbo {k}: {tk} senza prezzo o sotto la barriera, tengo la leva precedente")
             continue
         turbo[k] = {"sottostante": tk, "prezzo": round(p, 2), "barriera": barriera,
-                    "leva": round(p / (p - barriera), 2), "data": data.strftime("%Y-%m-%d")}
+                    "leva": round(p / (p - barriera), 2), "data": data.strftime("%Y-%m-%d"),
+                    "isin": v.get("isin"), "nome": v.get("nome"),
+                    "scadenza": v.get("scadenza")}
         if ultimo is None or data > ultimo:
             ultimo = data
         print(f"  turbo {k}: {tk} {p:,.2f} / ({p:,.2f} - {barriera:,.0f}) = "
@@ -1085,6 +1308,11 @@ def main():
 
     if not args.solo_calcolo and not gia_fatto:
         aggiorna_dati(L)
+
+    try:
+        verifica_turbo_vontobel()
+    except Exception as e:
+        print(f"ATTENZIONE: verifica dei turbo su Vontobel non riuscita ({e}); tengo i turbo attuali")
 
     res, grafici = calcola_target(L)
     DOCS.mkdir(exist_ok=True)

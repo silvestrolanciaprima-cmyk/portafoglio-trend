@@ -1,0 +1,43 @@
+{
+  "aggiornato_il": "2026-12-30T09:48:10Z",
+  "verificato_il": "2026-12-30",
+  "fonte": "Vontobel Markets (markets.vontobel.com)",
+  "turbo": {
+    "dji_t": {
+      "isin": "DE000BE73M19",
+      "nome": "Vontobel Turbo Certificate Dow Jones",
+      "ulins_id": 4065,
+      "barriera": 42000.0,
+      "scadenza": "2027-06-17",
+      "disponibile": true,
+      "verificato_il": "2026-12-30"
+    },
+    "ndx_t": {
+      "isin": "DE000BE5BED5",
+      "nome": "Vontobel Turbo Certificate Nasdaq 100",
+      "ulins_id": 65,
+      "barriera": 20800.0,
+      "scadenza": "2027-06-17",
+      "disponibile": true,
+      "verificato_il": "2026-12-30"
+    },
+    "gold_t": {
+      "isin": "DE000BE6DHK7",
+      "nome": "Vontobel Turbo Certificate Oro",
+      "ulins_id": 244,
+      "barriera": 2740.0,
+      "scadenza": "2027-06-18",
+      "disponibile": true,
+      "verificato_il": "2026-12-30"
+    },
+    "silver_t": {
+      "isin": "DE000BE44NQ2",
+      "nome": "Vontobel Turbo Certificate Argento",
+      "ulins_id": 245,
+      "barriera": 28.0,
+      "scadenza": "2027-06-18",
+      "disponibile": true,
+      "verificato_il": "2026-12-30"
+    }
+  }
+}

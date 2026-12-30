@@ -27,6 +27,30 @@ const TURBO_T = {
 // Chiave del rendimento in rendimenti.json per gli strumenti che non ne hanno una propria.
 const TURBO_BASE = { sgold: "oro1", ssilv: "argento1", brk: "brk1" };
 
+// Ogni giorno il robot verifica su Vontobel il certificato in uso (e, se serve, lo cambia):
+// turbo.json riporta ISIN, nome, barriera e scadenza di quello scelto. Qui si aggiornano
+// i dati del piano con quelli di turbo.json.
+function applicaTurbo(d) {
+  if (!d) return;
+  for (const k of Object.keys(TURBO_T)) {
+    const t = d[k];
+    if (!t || TURBO_T[k].scad === undefined) continue;
+    if (t.isin) TURBO_T[k].isin = t.isin;
+    if (t.nome) TURBO_T[k].nome = t.nome;
+    const b = Number(t.barriera);
+    if (Number.isFinite(b) && b > 0) TURBO_T[k].ko = b;
+    if (t.scadenza) {
+      const p = String(t.scadenza).split("-");
+      if (p.length === 3) TURBO_T[k].scad = p[2] + "/" + p[1] + "/" + p[0];
+    }
+  }
+}
+
+function scadenzeTurbo() {
+  const s = [...new Set(Object.values(TURBO_T).filter(t => t.scad).map(t => t.scad))];
+  return s.length ? s.join(", ") : "giugno 2027";
+}
+
 // Leva di oggi: il robot la scrive ogni giorno in turbo.json con l'ultimo prezzo del
 // sottostante (leva = sottostante / (sottostante - barriera)); se manca, resta quella fissa.
 function levaTurbo(k) {
@@ -249,7 +273,7 @@ function aggiornaPiano(d, ids = {}) {
   document.getElementById(id("nota", "piano-nota")).innerHTML =
     "Turbo Vontobel a scadenza + ETF/ETC a leva 1. " +
     "Value: Russell 2000 1x + turbo sul Dow Jones; growth: S&P 500 1x + turbo sul Nasdaq 100; " +
-    "oro e argento: ETC 1x + turbo. I turbo sono long, in euro, con scadenza giugno 2027; " +
+    "oro e argento: ETC 1x + turbo. I turbo sono long, in euro, con scadenza " + scadenzeTurbo() + "; " +
     "la leva indicata è aggiornata ogni giorno con l'ultimo prezzo del sottostante " +
     "(leva = sottostante / (sottostante − barriera))" +
     (typeof turboData !== "undefined" && turboData ? " al " + fmtData(turboData) : "") +
@@ -282,7 +306,7 @@ function mostraMeseStorico() {
     "(dal primo giorno di borsa del mese al primo del mese dopo). " +
     "Per i turbo il rendimento è stimato con la formula del certificato: " +
     "(sottostante − barriera) a inizio mese dopo diviso (sottostante − barriera) a inizio mese, meno 1; " +
-    "le barriere sono quelle dei certificati scelti oggi (scadenza giugno 2027), quindi per i mesi passati " +
+    "le barriere sono quelle dei certificati scelti oggi (scadenza " + scadenzeTurbo() + "), quindi per i mesi passati " +
     "i rendimenti dei turbo sono una stima. " +
     "Oro e argento 1x usano il prezzo spot in euro; BRK-B usa Berkshire in euro. " +
     "Bond e merci short = rendimento cambiato di segno. Totale = rendimento del piano sul NAV.";

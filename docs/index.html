@@ -74,6 +74,8 @@
   .legend-line.boll { border-top: 1.5px dashed #8b5cf6; }
   .legend-line.mid { border-top: 1.5px dashed #9ca3af; }
   .legend-line.bench { border-top-color: #0d9488; }
+  .legend-line.b2 { border-top-color: #64748b; }
+  .legend-line.b3 { border-top-color: #db2777; }
   .legend-bar { display: inline-block; width: 8px; height: 10px; vertical-align: middle;
                 margin-right: 4px; background: var(--accent); }
   .legend-bar.neg { background: #dc2626; }
@@ -624,6 +626,7 @@ async function caricaTurbo() {
     const d = await r.json();
     turboLeve = d.turbo || null;
     turboData = d.dati_fino_al || null;
+    if (typeof applicaTurbo === "function") applicaTurbo(turboLeve);
     if (ultimoDati || anteprimaDati || storicoMesi.length) aggiornaImporto();
   } catch (e) {}
 }
@@ -761,12 +764,23 @@ function creaGrafico(cfg) {
     return p.map(x => x.v);
   }
 
-  // benchmark (se c'e'): stessi punti del portafoglio, base 100 allo stesso giorno
-  function valoriBench(d) {
+  // confronti (se ci sono): stessi punti del portafoglio, base 100 allo stesso giorno.
+  // b = S&P 500 in euro, b2 = 60/40, b3 = 60/20/20
+  const CONFRONTI_COLORI = { b: ["#0d9488", "#2dd4bf"], b2: ["#64748b", "#94a3b8"], b3: ["#db2777", "#f472b6"] };
+  function serieConfronti(d) {
     const p = d.punti;
-    if (!p.some(x => x.b != null)) return null;
-    if (cfg.tipo === "cum") return p.map(x => x.b == null ? null : (x.b / d.base - 1) * 100);
-    return p.map(x => x.b == null ? null : x.b);
+    const defs = [
+      ["b", d.benchmark || "S&P 500 in euro (CSSPX)"],
+      ["b2", d.benchmark2 || "60/40"],
+      ["b3", d.benchmark3 || "60/20/20"],
+    ];
+    const out = [];
+    for (const [k, nome] of defs) {
+      if (!p.some(x => x[k] != null)) continue;
+      const vals = p.map(x => x[k] == null ? null : (cfg.tipo === "cum" ? (x[k] / d.base - 1) * 100 : x[k]));
+      out.push({ k, nome, vals });
+    }
+    return out;
   }
 
   function disegna() {
@@ -783,13 +797,13 @@ function creaGrafico(cfg) {
     const w = cssW, h = cssH;
     const p = d.punti;
     const vals = valori(d);
-    const bvals = valoriBench(d);
+    const bvals = serieConfronti(d);
     const boll = leggiBoll();
     const bb = boll ? bollinger(vals, boll.per, boll.k) : null;
 
     let min = Math.min(...vals), max = Math.max(...vals);
-    if (bvals) {
-      for (const bv of bvals) {
+    for (const s of bvals) {
+      for (const bv of s.vals) {
         if (bv == null || !Number.isFinite(bv)) continue;
         min = Math.min(min, bv); max = Math.max(max, bv);
       }
@@ -896,18 +910,21 @@ function creaGrafico(cfg) {
     }
 
     if (bvals) {
-      ctx.save();
-      ctx.strokeStyle = isDark ? "#2dd4bf" : "#0d9488";
-      ctx.lineWidth = 1.6; ctx.lineJoin = "round"; ctx.lineCap = "round";
-      ctx.beginPath();
-      let startedB = false;
-      for (let i = 0; i < bvals.length; i++) {
-        if (bvals[i] == null || !Number.isFinite(bvals[i])) continue;
-        const x = xOf(i), y = yOf(bvals[i]);
-        if (!startedB) { ctx.moveTo(x, y); startedB = true; } else ctx.lineTo(x, y);
+      for (const s of bvals) {
+        const col = CONFRONTI_COLORI[s.k] || CONFRONTI_COLORI.b;
+        ctx.save();
+        ctx.strokeStyle = isDark ? col[1] : col[0];
+        ctx.lineWidth = 1.6; ctx.lineJoin = "round"; ctx.lineCap = "round";
+        ctx.beginPath();
+        let startedB = false;
+        for (let i = 0; i < s.vals.length; i++) {
+          if (s.vals[i] == null || !Number.isFinite(s.vals[i])) continue;
+          const x = xOf(i), y = yOf(s.vals[i]);
+          if (!startedB) { ctx.moveTo(x, y); startedB = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.stroke();
-      ctx.restore();
     }
 
     if (bb) {
@@ -958,8 +975,8 @@ function creaGrafico(cfg) {
   function aggiornaLegenda(d, vals, bb, boll) {
     const inCorso = d.mese_in_corso || d.fine > d.chiuso_fino_al;
     let html = cfg.legenda(d, inCorso);
-    if (valoriBench(d)) {
-      html += '<span><span class="legend-line bench"></span>S&P 500 in euro (benchmark)</span>';
+    for (const s of serieConfronti(d)) {
+      html += '<span><span class="legend-line ' + (s.k === "b" ? "bench" : s.k) + '"></span>' + s.nome + '</span>';
     }
     if (bb) {
       html += '<span><span class="legend-line boll"></span>Bollinger ' + boll.per +
@@ -1024,6 +1041,11 @@ function creaGrafico(cfg) {
   return { aggiorna: () => caricaDati().catch(() => false) };
 }
 
+function notaConfronti(g) {
+  const voci = [g.benchmark, g.benchmark2, g.benchmark3].filter(Boolean);
+  return voci.length ? " Confronti in euro, base 100 allo stesso giorno: " + voci.join(" · ") + "." : "";
+}
+
 const graficoGiornaliero = creaGrafico({
   canvas: "grafico", wrap: "chart-wrap", tooltip: "tooltip", card: "grafico-card",
   titoloId: "grafico-titolo", varId: "grafico-var", legendaId: "grafico-legenda",
@@ -1041,15 +1063,19 @@ const graficoGiornaliero = creaGrafico({
       " al " + fmtData(g.fine) + ". I mesi chiusi usano i rendimenti del modello di produzione; " +
       (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
                : "i punti giornalieri seguono i prezzi di mercato.") +
-      (g.benchmark ? " La linea verde acqua è il benchmark " + g.benchmark + ", base 100 allo stesso giorno." : "");
+      notaConfronti(g);
   },
   tooltip: (p, v, bb, i, d) => {
     const dt = new Date(p.d + "T00:00:00");
     let s = dt.toLocaleDateString("it-IT", { day: "2-digit", month: "short", year: "numeric" }) +
       "<br><b>" + (v >= 0 ? "+" : "") + fmt(v) + "%</b> · valore " + fmt(p.v, 1);
-    if (p.b != null && d) {
-      const bv = (p.b / d.base - 1) * 100;
-      s += "<br>S&P 500 in euro: " + (bv >= 0 ? "+" : "") + fmt(bv) + "%";
+    if (d) {
+      for (const [k, etichetta] of [["b", "S&P 500 in euro"], ["b2", "60/40"], ["b3", "60/20/20"]]) {
+        if (p[k] != null) {
+          const bv = (p[k] / d.base - 1) * 100;
+          s += "<br>" + etichetta + ": " + (bv >= 0 ? "+" : "") + fmt(bv) + "%";
+        }
+      }
     }
     if (bb && bb.up[i] != null) {
       s += "<br>Bollinger: " + fmt(bb.dn[i]) + "% / " + fmt(bb.up[i]) + "%";
@@ -1076,7 +1102,7 @@ const graficoSettimanale = creaGrafico({
       ". I mesi chiusi usano i rendimenti del modello di produzione; " +
       (inCorso ? "l'ultimo tratto tratteggiato è il mese in corso, stimato con i pesi del target."
                : "i punti seguono i prezzi di mercato.") +
-      (g.benchmark ? " La linea verde acqua è il benchmark " + g.benchmark + ", base 100 allo stesso giorno." : "");
+      notaConfronti(g);
   },
   tooltip: (p, v, bb, i) => {
     const dt = new Date(p.d + "T00:00:00");
@@ -1084,7 +1110,9 @@ const graficoSettimanale = creaGrafico({
       { day: "2-digit", month: "short", year: "numeric" }) +
       "<br><b>" + fmt(v, 1) + "</b> (base 100)";
     if (p.r != null) s += " · " + (p.r >= 0 ? "+" : "") + fmt(p.r) + "%";
-    if (p.b != null) s += "<br>S&P 500 in euro: " + fmt(p.b, 1) + " (base 100)";
+    for (const [k, etichetta] of [["b", "S&P 500 in euro"], ["b2", "60/40"], ["b3", "60/20/20"]]) {
+      if (p[k] != null) s += "<br>" + etichetta + ": " + fmt(p[k], 1) + " (base 100)";
+    }
     if (bb && bb.up[i] != null) {
       s += "<br>Bollinger: " + fmt(bb.dn[i], 1) + " / " + fmt(bb.up[i], 1);
     }
