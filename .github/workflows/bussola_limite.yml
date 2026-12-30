@@ -9,10 +9,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: aggiorna-target
-  cancel-in-progress: false
-
 jobs:
   aggiorna:
     runs-on: ubuntu-latest
