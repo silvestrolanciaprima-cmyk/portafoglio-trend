@@ -109,10 +109,31 @@ function calcolaPianoTurbo(d) {
   const tBondNeg = Math.min(0, tBond);
   const shortProc = -(tMerciNeg + tBondNeg);
 
+  // Core efficiente al posto del bond: in regime value i bond sono comprati con NTSG
+  // (90% MSCI World + 60% bond), in regime growth con NTSX (90% S&P 500 + 60% bond).
+  // Ogni euro di core dà 0,60 € di bond (il totale non supera il bond target) e 0,90 €
+  // di azioni, che prendono il posto della gamba value/growth. L'eventuale bond che
+  // resta è EM710 1x.
+  const coreBudget = Math.max(0, tBond) / 0.6;
+  let ntsg = 0, ntsx = 0;
+  if (coreBudget > 0.5) {
+    if (tValue > 0.5 && tGrowth > 0.5) {
+      const qv = tValue / (tValue + tGrowth);
+      ntsg = Math.min(coreBudget * qv, tValue / 0.9);
+      ntsx = Math.min(coreBudget - ntsg, tGrowth / 0.9);
+    } else if (tValue > 0.5) {
+      ntsg = Math.min(coreBudget, tValue / 0.9);
+    } else if (tGrowth > 0.5) {
+      ntsx = Math.min(coreBudget, tGrowth / 0.9);
+    }
+  }
+  const bond1x = Math.max(0, tBond - 0.6 * (ntsg + ntsx));
+
   const gambe = [];
-  if (tValue > 0.5) gambe.push({ nome: "value", turbo: "dji_t", etf: "rut", E: tValue,
+  const eValue = tValue - 0.9 * ntsg, eGrowth = tGrowth - 0.9 * ntsx;
+  if (tValue > 0.5 && eValue > 0.5) gambe.push({ nome: "value", turbo: "dji_t", etf: "rut", E: eValue,
     voce1: "Azioni value - Russell 2000 1x", voceT: "Azioni value - Turbo Dow Jones" });
-  if (tGrowth > 0.5) gambe.push({ nome: "growth", turbo: "ndx_t", etf: "csspx", E: tGrowth,
+  if (tGrowth > 0.5 && eGrowth > 0.5) gambe.push({ nome: "growth", turbo: "ndx_t", etf: "csspx", E: eGrowth,
     voce1: "Azioni growth - S&P 500 1x", voceT: "Azioni growth - Turbo Nasdaq 100" });
   if (tGold > 0.5) gambe.push({ nome: "oro", turbo: "gold_t", etf: "sgold", E: tGold,
     voce1: "Oro 1x", voceT: "Oro - Turbo" });
@@ -120,7 +141,7 @@ function calcolaPianoTurbo(d) {
     voce1: "Argento 1x", voceT: "Argento - Turbo" });
   for (const g of gambe) g.Lt = levaTurbo(g.turbo);
 
-  const eOneX = tStaples + tHealth + tEnergy + tUtil + tBrk + Math.max(0, tBond) + tBtc + tEth + tMerciPos;
+  const eOneX = tStaples + tHealth + tEnergy + tUtil + tBrk + ntsg + ntsx + bond1x + tBtc + tEth + tMerciPos;
   const capNeed = f => gambe.reduce((s, g) => s + g.E / (1 + f * (g.Lt - 1)), 0) + eOneX - shortProc;
   let f = 0;
   if (gambe.length) {
@@ -154,7 +175,9 @@ function calcolaPianoTurbo(d) {
     add(g.voce1, g.etf === "csspx" ? STRUMENTI.csspx : TURBO_T[g.etf], g.x, g.x, "1x", g.etf);
     add(g.voceT, TURBO_T[g.turbo], g.y, g.Lt * g.y, "turbo " + fmt(g.Lt) + "x", g.turbo);
   }
-  add("Bond EM710 1x", STRUMENTI.em710, Math.max(0, tBond), Math.max(0, tBond), "1x", "em710");
+  add("Core value (NTSG)", STRUMENTI.ntsg, ntsg, 1.5 * ntsg, "garanzia 1x", "ntsg");
+  add("Core growth (NTSX)", STRUMENTI.ntsx, ntsx, 1.5 * ntsx, "garanzia 1x", "ntsx");
+  add("Bond EM710 1x", STRUMENTI.em710, bond1x, bond1x, "1x", "em710");
   if (tBond < -0.5) righe.push({ voce: "Bond EM710", str: TURBO_T.sht, importo: tBond, esposizione: tBond, tipo: "short", chiave: "em710" });
   for (const m of merciPos) add("Merci - " + m.voce.slice(8), STRUMENTI[m.chiave], m.importo, m.importo, "1x", m.chiave);
   for (const m of merciNeg) righe.push({ voce: "Merci - " + m.voce.slice(8), str: TURBO_T.sht, importo: m.importo, esposizione: m.importo, tipo: "short", chiave: m.chiave });
@@ -165,9 +188,9 @@ function calcolaPianoTurbo(d) {
   const gross = righe.reduce((s, r) => s + r.esposizione, 0);
   const cash = A - used;
   if (cash > 0.5) righe.push({ voce: "Cassa", str: null, importo: cash, esposizione: 0, tipo: "cassa", chiave: null });
-  const oneXTotal = tStaples + tHealth + tEnergy + tUtil + tBrk + Math.max(0, tBond) + tBtc + tEth + tMerciPos
+  const oneXTotal = tStaples + tHealth + tEnergy + tUtil + tBrk + ntsg + ntsx + bond1x + tBtc + tEth + tMerciPos
     + gambe.reduce((s, g) => s + g.x, 0) + Math.max(0, cash);
-  return { A, L, G, nav, righe, f, used, gross, cash, oneXTotal, tValue, tGrowth, sostituitoSp: 0, gambe };
+  return { A, L, G, nav, righe, f, used, gross, cash, oneXTotal, tValue, tGrowth, ntsg, ntsx, bond1x, sostituitoSp: 0, gambe };
 }
 
 function rendimentoRiga(r, rend) {
@@ -280,7 +303,11 @@ function aggiornaPiano(d, ids = {}) {
     " e varia col prezzo del sottostante. " +
     "La quota di capitale investita in turbo è la stessa per tutte le gambe con turbo ed è scelta " +
     "così che il capitale investito sia uguale a totale disponibile (NAV + prestito): il resto va in ETF/ETC 1x. " +
-    "Settori, bond, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
+    "Al posto del bond c'è il core efficiente: NTSG in regime value (90% MSCI World + 60% bond), " +
+    "NTSX in regime growth (90% S&P 500 + 60% bond); ogni euro di core dà 0,60 € di bond e 0,90 € di azioni, " +
+    "che prendono il posto della gamba value/growth, e il totale non supera il bond target. " +
+    "L'eventuale bond che resta è EM710 1x. " +
+    "Settori, bitcoin ed ethereum sono ETF/ETP a leva 1; BRK-B è segnato long (nessun ETF); " +
     "le merci del trend sono ETC 1x per il peso positivo e short per il negativo. " +
     "La colonna 'Distanza barriera' dice di quanto il sottostante è sopra la barriera: " +
     "verde oltre il 10%, giallo tra il 5% e il 10%, rosso sotto il 5% (in quel caso arriva una email di avviso). " +
@@ -309,6 +336,7 @@ function mostraMeseStorico() {
     "le barriere sono quelle dei certificati scelti oggi (scadenza " + scadenzeTurbo() + "), quindi per i mesi passati " +
     "i rendimenti dei turbo sono una stima. " +
     "Oro e argento 1x usano il prezzo spot in euro; BRK-B usa Berkshire in euro. " +
+    "NTSG e NTSX usano i rendimenti degli ETF in euro. " +
     "Bond e merci short = rendimento cambiato di segno. Totale = rendimento del piano sul NAV.";
   if (rendMese && rendMese === chiave && rendUltimo)
     nota += " Mese in corso: rendimenti fino al " + fmtData(rendUltimo) + ".";
