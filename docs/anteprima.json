@@ -1,6 +1,6 @@
 {
-  "aggiornato_il": "2026-12-30T09:48:16Z",
-  "dati_fino_al": "2026-12-29",
+  "aggiornato_il": "2026-12-31T06:15:50Z",
+  "dati_fino_al": "2026-12-30",
   "target_per": "gennaio 2027",
   "leva": 2.5,
   "overlay_pct": 100.0,
@@ -21,11 +21,11 @@
   "bond_pct": 12.26,
   "btc_pct": 5.0,
   "eth_pct": 5.0,
-  "cash_pct": -119.25,
+  "cash_pct": -119.28,
   "trend": [
     {
       "voce": "trend - azioni",
-      "peso_pct": 5.11
+      "peso_pct": 5.14
     },
     {
       "voce": "trend - bond",
@@ -93,8 +93,8 @@
   "posizioni": [
     {
       "voce": "azioni - value",
-      "peso_pct": 80.29,
-      "euro_100k": 80290.0
+      "peso_pct": 80.32,
+      "euro_100k": 80320.0
     },
     {
       "voce": "azioni - growth",
@@ -153,8 +153,8 @@
     },
     {
       "voce": "cash / prestito",
-      "peso_pct": -119.25,
-      "euro_100k": -119250.0
+      "peso_pct": -119.28,
+      "euro_100k": -119280.0
     }
   ],
   "tasso_reale_10y": 0.62,
