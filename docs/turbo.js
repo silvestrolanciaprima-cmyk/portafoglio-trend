@@ -351,8 +351,73 @@ function mostraLimiteBond() {
     "decennale in euro è ≤ " + fmt(sC, 0) + "%. Nella stima: decennale in euro " +
     (Number.isFinite(dec) ? fmt(dec) + "%" : "n/d") + " → bond " + stato + ".";
 }
+// Soglie che cambierebbero la stima del mese successivo, calcolate da aggiorna.py
+// (anteprima.json -> soglie): quanto l'altro stile deve battere quello attuale
+// (value/growth), quanto l'argento deve muoversi rispetto all'oro e quanto l'ETH
+// rispetto al BTC per cambiare l'allocazione.
+function mostraSoglie() {
+  const d = anteprimaDati;
+  const card = document.getElementById("anteprima-card");
+  if (!d || !card) return;
+  const sg = d.soglie;
+  const rif = document.getElementById("ant-limite-bond") || card.querySelector(".grid");
+  if (!sg || !rif) return;
+  let el = document.getElementById("ant-soglie");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ant-soglie";
+    el.className = "note";
+    el.style.marginBottom = "10px";
+    rif.insertAdjacentElement("afterend", el);
+  }
+  const pz = (v, dec = 1) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? fmt(n, dec) + "%" : "n/d";
+  };
+  const righe = [];
+  const st = sg.stile;
+  if (st && st.da && st.a) {
+    righe.push("<b>Stile value/growth</b> — ora value " + pz(st.value_pct, 0) +
+      ", growth " + pz(st.growth_pct, 0) + ". Per passare a " + st.a + " 100%, " +
+      st.a + " deve battere " + st.da + " di oltre " + pz(st.soglia_pct, 1) +
+      " da qui alla fine del mese.");
+  }
+  const ag = sg.argento;
+  if (ag && ag.passi && ag.passi.length) {
+    const det = p => pz(p.soglia_pct, 1) + " rispetto all'oro (argento " +
+      pz(p.argento_metallo_pct, 0) + " del metallo: " + pz(p.argento_pct_nav, 1) +
+      " del NAV, oro " + pz(p.oro_pct_nav, 1) + ")";
+    const su = ag.passi.filter(p => p.direzione !== "giu").map(det);
+    const giu = ag.passi.filter(p => p.direzione === "giu").map(det);
+    const parti = [];
+    if (su.length) parti.push("salire di oltre " + su.join("; di oltre "));
+    if (giu.length) parti.push("scendere di oltre " + giu.join("; di oltre "));
+    righe.push("<b>Oro/argento</b> — ora argento " + pz(ag.argento_pct_metallo, 0) +
+      " del metallo (argento " + pz(ag.argento_pct_nav, 1) + ", oro " +
+      pz(ag.oro_pct_nav, 1) + " del NAV). L'argento deve " + parti.join("; oppure ") +
+      " da qui alla fine del mese.");
+  }
+  const et = sg.eth;
+  if (et && et.passi && et.passi.length) {
+    const det = p => pz(p.soglia_pct, 1) + " rispetto al BTC (BTC " + pz(p.btc_pct_nav, 1) +
+      ", ETH " + pz(p.eth_pct_nav, 1) + " del NAV)";
+    const su = et.passi.filter(p => p.direzione !== "giu").map(det);
+    const giu = et.passi.filter(p => p.direzione === "giu").map(det);
+    const parti = [];
+    if (su.length) parti.push("se l'ETH sale di oltre " + su.join("; di oltre "));
+    if (giu.length) parti.push("se l'ETH scende di oltre " + giu.join("; di oltre "));
+    righe.push("<b>Bitcoin/ETH</b> — ora BTC " + pz(et.btc_pct_nav, 1) + ", ETH " +
+      pz(et.eth_pct_nav, 1) + " del NAV. Cambia " + parti.join("; oppure ") +
+      " da qui alla fine del mese.");
+  }
+  el.innerHTML = righe.length ?
+    "<b>Cosa cambia la stima" + (d.dati_fino_al ? " (dati al " + d.dati_fino_al + ")" : "") +
+    ":</b><br>" + righe.join("<br>") : "";
+  el.hidden = righe.length === 0;
+}
 const aggiornaImportoBase = window.aggiornaImporto;
 window.aggiornaImporto = function () {
   aggiornaImportoBase.apply(this, arguments);
   mostraLimiteBond();
+  mostraSoglie();
 };

@@ -1,5 +1,5 @@
 {
-  "aggiornato_il": "2026-12-31T06:15:50Z",
+  "aggiornato_il": "2026-12-31T06:25:05Z",
   "dati_fino_al": "2026-12-30",
   "target_per": "gennaio 2027",
   "leva": 2.5,
@@ -163,6 +163,70 @@
   "segnale_oro": 1.0,
   "segnale_btc_eth": 0.0,
   "dose_btc_pct": 50.0,
+  "soglie": {
+    "stile": {
+      "attuale": "value",
+      "da": "value",
+      "a": "growth",
+      "value_pct": 100.0,
+      "growth_pct": 0.0,
+      "soglia_pct": 12.4
+    },
+    "argento": {
+      "segnale": 1.0,
+      "metallo_pct": 69.04,
+      "argento_pct_nav": 0.0,
+      "oro_pct_nav": 66.58,
+      "argento_pct_metallo": 0.0,
+      "passi": [
+        {
+          "direzione": "su",
+          "soglia_pct": 2.7,
+          "argento_metallo_pct": 25.0,
+          "argento_pct_nav": 17.26,
+          "oro_pct_nav": 49.32
+        },
+        {
+          "direzione": "su",
+          "soglia_pct": 28.5,
+          "argento_metallo_pct": 30.0,
+          "argento_pct_nav": 20.71,
+          "oro_pct_nav": 45.87
+        }
+      ]
+    },
+    "eth": {
+      "segnale": 0.0,
+      "btc_pct_nav": 5.0,
+      "eth_pct_nav": 5.0,
+      "passi": [
+        {
+          "direzione": "su",
+          "soglia_pct": 0.4,
+          "btc_pct_nav": 2.5,
+          "eth_pct_nav": 7.5
+        },
+        {
+          "direzione": "su",
+          "soglia_pct": 6.0,
+          "btc_pct_nav": 0.0,
+          "eth_pct_nav": 10.0
+        },
+        {
+          "direzione": "giu",
+          "soglia_pct": 12.7,
+          "btc_pct_nav": 7.5,
+          "eth_pct_nav": 2.5
+        },
+        {
+          "direzione": "giu",
+          "soglia_pct": 16.2,
+          "btc_pct_nav": 10.0,
+          "eth_pct_nav": 0.0
+        }
+      ]
+    }
+  },
   "mese_chiuso_al": "2026-11-30",
   "stima": true
 }

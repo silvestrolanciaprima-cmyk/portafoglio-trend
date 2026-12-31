@@ -1034,6 +1034,129 @@ def _spazio_temporaneo(fonti):
     return tmp
 
 
+def _soglie_anteprima(dates, S, out):
+    """Soglie di prezzo che cambierebbero la decisione per il mese successivo.
+    Sono variazioni % rispetto all'ultimo dato disponibile, da qui alla fine del mese:
+      - stile: quanto l'altro stile deve battere quello attuale (regola media 12 mesi);
+      - argento: quanto l'argento deve salire o scendere rispetto all'oro (momentum
+        1/3/6/12 mesi del rapporto oro/argento, dose del metallo);
+      - ETH: quanto l'ETH deve salire o scendere rispetto al BTC (momentum 1/3/6/12
+        mesi del rapporto BTC/ETH, dose del satellite bitcoin/ethereum).
+    Va chiamata mentre i file mensili estesi (mese in corso) sono nella cartella corrente."""
+    H = (1, 3, 6, 12)
+    E = dates[-1]
+
+    def prezzo(path, col):
+        s = _leggi_mensile(path)[col]
+        return s.reindex(dates).ffill().astype(float)
+
+    # --- stile value/growth (regola media12 di peso_value) ---
+    v = np.asarray(S["v_st"], float)
+    g = np.asarray(S["g_st"], float)
+    rap = pd.Series((1 + v).cumprod() / (1 + g).cumprod(), index=dates)
+    valore = bool(rap.iloc[-1] > rap.rolling(12).mean().iloc[-1])
+    # valore critico di rap a fine mese: rap_E = (somma(rap_E-11..E-1) + rap_E) / 12
+    rap_crit = float(rap.iloc[-12:-1].sum()) / 11.0
+    rap_senza = float(rap.iloc[-2])
+    x_ora = float(rap.iloc[-1]) / rap_senza
+    x_crit = rap_crit / rap_senza
+    stile = None
+    if rap_senza > 0 and x_ora > 0 and x_crit > 0:
+        if valore:
+            pct = (x_ora / x_crit - 1.0) * 100.0
+            da, a = "value", "growth"
+        else:
+            pct = (x_crit / x_ora - 1.0) * 100.0
+            da, a = "growth", "value"
+        stile = {"attuale": da, "da": da, "a": a,
+                 "value_pct": out["value_pct"], "growth_pct": out["growth_pct"],
+                 "soglia_pct": round(max(0.0, pct), 1)}
+
+    # --- rapporti con momentum a 1/3/6/12 mesi (oro/argento, BTC/ETH) ---
+    def passi_seg(ratio):
+        """Segno medio di oggi e passi che cambiano i segni, se il secondo elemento
+        del rapporto sale ('su') o scende ('giu') rispetto al primo."""
+        ratio = ratio.reindex(dates).ffill().astype(float)
+        if len(ratio) < 14 or not np.isfinite(ratio.iloc[-1]):
+            return None, []
+        rE = float(ratio.iloc[-1])
+        segni, su, giu = [], [], []
+        for i, h in enumerate(H):
+            rh = float(ratio.iloc[-1 - h])
+            if not np.isfinite(rh) or rh <= 0:
+                return None, []
+            s = int(np.sign(rE - rh))
+            segni.append(s)
+            f = rE / rh
+            if s > 0:
+                su.append(((f - 1.0) * 100.0, i))
+            elif s < 0:
+                giu.append(((1.0 - f) * 100.0, i))
+        seg = sum(segni) / len(H)
+        passi = []
+        for lista, delta, direzione in ((su, -0.5, "su"), (giu, +0.5, "giu")):
+            lista.sort()
+            s = seg
+            for pct, _i in lista:
+                s += delta
+                passi.append((direzione, round(max(0.0, pct), 1), s))
+        return seg, passi
+
+    # argento rispetto all'oro: la dose del metallo e' max(70%, 50% + 50% * seg) di oro
+    seg_og, passi_og = passi_seg(prezzo("dati_lunghi/gold_lbma_monthly.csv", "Price")
+                                 / prezzo("dati_lunghi/silver_monthly.csv", "Price"))
+    met = float(S["g0"][-1]) * float(S["leva"])
+    tr = {str(x["voce"]): float(x["peso_pct"]) for x in out.get("trend", [])}
+    tro = tr.get("trend - oro", 0.0) / 100.0
+    tra = tr.get("trend - argento", 0.0) / 100.0
+
+    def arg_da_seg(s):
+        return max(0.0, min(0.30, 0.5 - 0.5 * s))
+
+    passi_arg = []
+    prev = arg_da_seg(seg_og) if seg_og is not None else None
+    for direzione, pct, s2 in passi_og:
+        arg = arg_da_seg(s2)
+        if prev is not None and abs(arg - prev) < 0.002:
+            continue
+        prev = arg
+        passi_arg.append({"direzione": direzione, "soglia_pct": pct,
+                          "argento_metallo_pct": round(100 * arg, 1),
+                          "argento_pct_nav": round(100 * (met * arg + tra), 2),
+                          "oro_pct_nav": round(100 * (met * (1 - arg) + tro), 2)})
+    argento = None
+    if seg_og is not None:
+        argento = {"segnale": round(seg_og, 2), "metallo_pct": round(100 * met, 2),
+                   "argento_pct_nav": out["argento_pct"], "oro_pct_nav": out["oro_pct"],
+                   "argento_pct_metallo": round(100 * arg_da_seg(seg_og), 1),
+                   "passi": passi_arg}
+
+    # ETH rispetto al BTC: dose BTC = 50% + 50% * seg del rapporto BTC/ETH
+    seg_be, passi_be = passi_seg(prezzo("cache/bitcoin.csv", "BTC")
+                                 / prezzo("cache/ethereum.csv", "ETH"))
+    wbtc = float(S["w_btc"][-1])
+
+    def dose_da_seg(s):
+        return min(1.0, max(0.0, 0.5 + 0.5 * s))
+
+    passi_eth = []
+    prev = dose_da_seg(seg_be) if seg_be is not None else None
+    for direzione, pct, s2 in passi_be:
+        dose = dose_da_seg(s2)
+        if prev is not None and abs(dose - prev) < 0.002:
+            continue
+        prev = dose
+        passi_eth.append({"direzione": direzione, "soglia_pct": pct,
+                          "btc_pct_nav": round(100 * wbtc * dose, 2),
+                          "eth_pct_nav": round(100 * wbtc * (1 - dose), 2)})
+    eth = None
+    if seg_be is not None:
+        eth = {"segnale": round(seg_be, 2), "btc_pct_nav": out["btc_pct"],
+               "eth_pct_nav": out["eth_pct"], "passi": passi_eth}
+
+    return {"stile": stile, "argento": argento, "eth": eth}
+
+
 def calcola_anteprima(L: pd.Timestamp):
     """Anteprima del target del mese dopo quello in corso: tratta il mese in corso come se
     fosse gia' chiuso, con i prezzi giornalieri fino all'ultimo giorno disponibile (di
@@ -1058,6 +1181,7 @@ def calcola_anteprima(L: pd.Timestamp):
 
     tmp = _spazio_temporaneo(pt.FONTI_DATI)
     cwd0 = os.getcwd()
+    soglie = None
     try:
         os.chdir(tmp)
         _estendi_mese_corrente(L, E, cl, D)
@@ -1066,9 +1190,15 @@ def calcola_anteprima(L: pd.Timestamp):
             raise RuntimeError(f"dati estesi al {dates[-1]:%Y-%m-%d}, atteso {E:%Y-%m-%d}")
         S = pt.segnali_di_produzione(dates, rf, Re, Rb, Rg, fxr, y_eur, ff, px)
         out, _W, _sb = _assembla_target(E, dates, Rb, fxr, y_eur, S)
+        try:
+            soglie = _soglie_anteprima(dates, S, out)
+        except Exception as e:
+            print(f"  ATTENZIONE: soglie non calcolate ({e})")
     finally:
         os.chdir(cwd0)
         shutil.rmtree(tmp, ignore_errors=True)
+    if soglie is not None:
+        out["soglie"] = soglie
     out["dati_fino_al"] = D.strftime("%Y-%m-%d")
     out["mese_chiuso_al"] = L.strftime("%Y-%m-%d")
     out["stima"] = True
