@@ -19,7 +19,7 @@ jobs:
 
       - name: Applica la patch (aggiorna.py, docs/turbo.js)
         run: |
-          tr -d ' \n\r' < .b64_s | base64 -d | gunzip > /tmp/soglie.patch
+          tr -d ' \n\r-' < .b64_s | base64 -d | gunzip > /tmp/soglie.patch
           git apply -p1 --whitespace=nowarn /tmp/soglie.patch
           grep -q "_soglie_anteprima" aggiorna.py
           grep -q "mostraSoglie" docs/turbo.js
