@@ -1,0 +1,43 @@
+name: Core efficiente NTSG/NTSX al posto del bond nel piano turbo
+
+on:
+  push:
+    paths:
+      - .github/workflows/bussola_core.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aggiorna-target
+  cancel-in-progress: false
+
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Applica la patch a docs/turbo.js
+        run: |
+          tr -d ' \t\r\n-' < .b64_core | base64 -d | gunzip > /tmp/core_ntsg.patch
+          git apply -p1 --whitespace=nowarn /tmp/core_ntsg.patch
+          grep -q "coreBudget" docs/turbo.js
+          grep -q "Core value (NTSG)" docs/turbo.js
+          grep -q "Core growth (NTSX)" docs/turbo.js
+          node --check docs/turbo.js
+          echo "patch applicata"
+
+      - name: Salva le modifiche
+        run: |
+          rm -f .b64_core
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Piano turbo: NTSG in regime value e NTSX in regime growth al posto del bond"
+            git push
+          fi
