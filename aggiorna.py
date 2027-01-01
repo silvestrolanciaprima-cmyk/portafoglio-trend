@@ -239,13 +239,41 @@ def aggiorna_ust10y(L: pd.Timestamp, oggi: pd.Timestamp):
           f"({100 * s.iloc[-1]:.3f}%)")
 
 
+def _serie_future(tk: str, PREC: pd.Timestamp, L: pd.Timestamp,
+                  oggi: pd.Timestamp) -> pd.Series:
+    """Chiusure giornaliere del future da PREC-12 giorni a oggi, in dollari.
+    Se Yahoo non da' lo storico del future (capita al cacao CC=F, che a volte ha solo
+    l'ultimo giorno), usa l'ETC in euro sullo stesso sottostante (PROXY_PREZZI)
+    moltiplicato per il cambio EUR/USD, cosi' il prezzo resta in dollari."""
+    inizio = (PREC - pd.Timedelta(days=12)).strftime("%Y-%m-%d")
+    fine = oggi + pd.Timedelta(days=1)
+
+    def scarica(t):
+        d = scarica_yf(t, inizio, fine)
+        return d[t].dropna() if t in d.columns else pd.Series(dtype=float)
+
+    def basta(s):
+        return bool(len(s) and (s.index <= PREC).any()
+                    and (s.index >= L - pd.Timedelta(days=7)).any())
+
+    s = scarica(tk)
+    pr = PROXY_PREZZI.get(tk)
+    if basta(s) or not pr:
+        return s
+    d = scarica_yf([pr, "EURUSD=X"], inizio, fine)
+    if pr in d.columns and "EURUSD=X" in d.columns:
+        sp = (d[pr] * d["EURUSD=X"].ffill()).dropna()
+        if basta(sp):
+            print(f"  {tk}: dati incompleti da Yahoo, uso {pr} x cambio EUR/USD (ETC in euro)")
+            return sp
+    return s
+
+
 def aggiorna_futures(L: pd.Timestamp, PREC: pd.Timestamp, oggi: pd.Timestamp):
     cache = {}
     for path, col, tk, fmt in FUTURES:
         if tk not in cache:
-            d = scarica_yf(tk, (PREC - pd.Timedelta(days=12)).strftime("%Y-%m-%d"),
-                           oggi + pd.Timedelta(days=1))
-            cache[tk] = d[tk].dropna()
+            cache[tk] = _serie_future(tk, PREC, L, oggi)
         s = cache[tk]
         s = s[s.index <= L]
         if len(s) == 0 or s.index.max() < L - pd.Timedelta(days=7):
