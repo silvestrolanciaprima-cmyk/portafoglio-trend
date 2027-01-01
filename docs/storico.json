@@ -971,5 +971,79 @@
         "euro_100k": -118230.0
       }
     ]
+  },
+  {
+    "dati_fino_al": "2026-12-31",
+    "target_per": "gennaio 2027",
+    "leva": 2.5,
+    "quota_trend_pct": 10.0,
+    "overlay_pct": 100.0,
+    "posizioni": [
+      {
+        "voce": "azioni - value",
+        "peso_pct": 82.4,
+        "euro_100k": 82400.0
+      },
+      {
+        "voce": "azioni - growth",
+        "peso_pct": 0.0,
+        "euro_100k": 0.0
+      },
+      {
+        "voce": "azioni - staples",
+        "peso_pct": 8.77,
+        "euro_100k": 8770.0
+      },
+      {
+        "voce": "azioni - healthcare",
+        "peso_pct": 8.77,
+        "euro_100k": 8770.0
+      },
+      {
+        "voce": "azioni - energy",
+        "peso_pct": 15.04,
+        "euro_100k": 15040.0
+      },
+      {
+        "voce": "azioni - utilities",
+        "peso_pct": 8.77,
+        "euro_100k": 8770.0
+      },
+      {
+        "voce": "azioni - BRK-B",
+        "peso_pct": 8.77,
+        "euro_100k": 8770.0
+      },
+      {
+        "voce": "metallo - oro",
+        "peso_pct": 51.78,
+        "euro_100k": 51780.0
+      },
+      {
+        "voce": "metallo - argento",
+        "peso_pct": 17.26,
+        "euro_100k": 17260.0
+      },
+      {
+        "voce": "bond EM710",
+        "peso_pct": 12.26,
+        "euro_100k": 12260.0
+      },
+      {
+        "voce": "bitcoin - BTC",
+        "peso_pct": 2.5,
+        "euro_100k": 2500.0
+      },
+      {
+        "voce": "bitcoin - ETH",
+        "peso_pct": 7.5,
+        "euro_100k": 7500.0
+      },
+      {
+        "voce": "cash / prestito",
+        "peso_pct": -123.83,
+        "euro_100k": -123830.0
+      }
+    ]
   }
 ]

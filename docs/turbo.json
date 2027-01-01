@@ -1,43 +1,43 @@
 {
-  "aggiornato_il": "2026-12-31T06:15:48Z",
-  "dati_fino_al": "2026-12-30",
+  "aggiornato_il": "2027-01-01T08:13:40Z",
+  "dati_fino_al": "2026-12-31",
   "turbo": {
     "dji_t": {
       "sottostante": "^DJI",
-      "prezzo": 49962.51,
+      "prezzo": 49520.78,
       "barriera": 42000.0,
-      "leva": 6.27,
-      "data": "2026-12-30",
+      "leva": 6.58,
+      "data": "2026-12-31",
       "isin": "DE000BE73M19",
       "nome": "Vontobel Turbo Certificate Dow Jones",
       "scadenza": "2027-06-17"
     },
     "ndx_t": {
       "sottostante": "^NDX",
-      "prezzo": 27555.18,
+      "prezzo": 27264.36,
       "barriera": 20800.0,
-      "leva": 4.08,
-      "data": "2026-12-30",
+      "leva": 4.22,
+      "data": "2026-12-31",
       "isin": "DE000BE5BED5",
       "nome": "Vontobel Turbo Certificate Nasdaq 100",
       "scadenza": "2027-06-17"
     },
     "gold_t": {
       "sottostante": "GC=F",
-      "prezzo": 3533.6,
+      "prezzo": 3596.7,
       "barriera": 2740.0,
-      "leva": 4.45,
-      "data": "2026-12-30",
+      "leva": 4.2,
+      "data": "2026-12-31",
       "isin": "DE000BE6DHK7",
       "nome": "Vontobel Turbo Certificate Oro",
       "scadenza": "2027-06-18"
     },
     "silver_t": {
       "sottostante": "SI=F",
-      "prezzo": 40.27,
+      "prezzo": 42.44,
       "barriera": 28.0,
-      "leva": 3.28,
-      "data": "2026-12-30",
+      "leva": 2.94,
+      "data": "2026-12-31",
       "isin": "DE000BE44NQ2",
       "nome": "Vontobel Turbo Certificate Argento",
       "scadenza": "2027-06-18"

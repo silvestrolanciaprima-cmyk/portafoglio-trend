@@ -1,6 +1,6 @@
 {
-  "aggiornato_il": "2026-12-31T06:15:44Z",
-  "verificato_il": "2026-12-31",
+  "aggiornato_il": "2027-01-01T08:13:35Z",
+  "verificato_il": "2027-01-01",
   "fonte": "Vontobel Markets (markets.vontobel.com)",
   "turbo": {
     "dji_t": {
@@ -9,8 +9,8 @@
       "ulins_id": 4065,
       "barriera": 42000.0,
       "scadenza": "2027-06-17",
-      "disponibile": true,
-      "verificato_il": "2026-12-31"
+      "disponibile": false,
+      "verificato_il": "2027-01-01"
     },
     "ndx_t": {
       "isin": "DE000BE5BED5",
@@ -18,8 +18,8 @@
       "ulins_id": 65,
       "barriera": 20800.0,
       "scadenza": "2027-06-17",
-      "disponibile": true,
-      "verificato_il": "2026-12-31"
+      "disponibile": false,
+      "verificato_il": "2027-01-01"
     },
     "gold_t": {
       "isin": "DE000BE6DHK7",
@@ -27,8 +27,8 @@
       "ulins_id": 244,
       "barriera": 2740.0,
       "scadenza": "2027-06-18",
-      "disponibile": true,
-      "verificato_il": "2026-12-31"
+      "disponibile": false,
+      "verificato_il": "2027-01-01"
     },
     "silver_t": {
       "isin": "DE000BE44NQ2",
@@ -36,8 +36,8 @@
       "ulins_id": 245,
       "barriera": 28.0,
       "scadenza": "2027-06-18",
-      "disponibile": true,
-      "verificato_il": "2026-12-31"
+      "disponibile": false,
+      "verificato_il": "2027-01-01"
     }
   }
 }
