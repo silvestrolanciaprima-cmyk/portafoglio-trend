@@ -1,0 +1,32 @@
+name: Sistema ripiego cacao
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sistema-cacao
+  cancel-in-progress: false
+
+jobs:
+  sistema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Applica la modifica ad aggiorna.py
+        run: python sistema_cacao.py
+
+      - name: Salva
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add aggiorna.py
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica"
+          else
+            git commit -m "Ripiego cacao in aggiorna_futures (COCO.MI x cambio EUR/USD)"
+            git push
+          fi
